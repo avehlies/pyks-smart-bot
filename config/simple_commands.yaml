@@ -1,17 +1,20 @@
 # Simple commands: fixed responses to `!alias`, or to a regex anywhere in a message.
 #
 # Edit this file to add or change one; no Python changes needed. The bot reads it when it starts,
-# so restart it after editing. Point SIMPLE_COMMANDS_FILE at another file to use that instead. `uv run pytest tests/test_simple_commands.py` checks the file: that it parses, that
-# ids and aliases are unique, and that every image exists and is under Discord's 10 MB limit.
+# so restart it after editing. Point SIMPLE_COMMANDS_FILE at another file to use that instead.
+#
+# `uv run pytest tests/test_simple_commands.py` checks the file: that it parses, that ids and
+# aliases are unique, and that every image exists and is under Discord's 10 MB limit.
 #
 # Each entry:
 #   id:            unique name (used for the guild gate and in logs)
-#   aliases:       command names, e.g. [music, songs] for !music and !songs. Case-insensitive.
+#   aliases:       a list of command names, e.g. music and songs for !music and !songs.
+#                  Case-insensitive.
 #   regex:         OR a regex matched anywhere in a message (case-insensitive). Use one or the other.
 #   cooldown:      per-user cooldown, e.g. 30s, 1m, 3h, 1d (default 1s). The bot owner is exempt.
 #   rate:          uses allowed per cooldown window (default 1)
 #   guild_gate:    at most once per server per window, whoever triggers it, e.g. 1m
-#   skip_user_ids: user IDs this command ignores
+#   skip_user_ids: a list of user IDs this command ignores
 #   relax_cooldown_when: burgy_day  (cooldown drops to 1s on that day; the only option so far)
 #   response: exactly one of
 #     text: ...           plus `reply: true` to reply to the message instead of just posting
@@ -23,14 +26,17 @@
 #
 # Example:
 #   - id: music
-#     aliases: [music, songs]
+#     aliases:
+#       - music
+#       - songs
 #     cooldown: 1m
 #     response:
 #       text: https://soundcloud.com/ykspod
 
 commands:
   - id: feet
-    aliases: [feet]
+    aliases:
+      - feet
     cooldown: 1h
     guild_gate: 3h
     response:
@@ -95,7 +101,8 @@ commands:
       reply: true
 
   - id: eve
-    aliases: [eve]
+    aliases:
+      - eve
     cooldown: 1m
     guild_gate: 1m
     response:
@@ -103,20 +110,28 @@ commands:
       reply: true
 
   - id: garth
-    aliases: [garth, slickstuff, coolstuff, rawstuff, neatstuff]
+    aliases:
+      - garth
+      - slickstuff
+      - coolstuff
+      - rawstuff
+      - neatstuff
     cooldown: 1h
     response:
       text: https://cdn.discordapp.com/attachments/1108848589196775526/1118513877685116958/videoplayback_2.mp4
 
   - id: barnes
-    aliases: [barnes]
+    aliases:
+      - barnes
     cooldown: 1m
     guild_gate: 1m
     response:
       file: barmes.jpg
 
   - id: amogus
-    aliases: [amogus, frustrating]
+    aliases:
+      - amogus
+      - frustrating
     cooldown: 1m
     guild_gate: 1d
     response:
@@ -134,43 +149,65 @@ commands:
         something that bad people do.
 
   - id: bongo
-    aliases: [bongo]
+    aliases:
+      - bongo
     cooldown: 1m
     response:
       text: https://ghostbongo.bigcartel.com
 
   - id: bingo
-    aliases: [bingo, yksbingo]
+    aliases:
+      - bingo
+      - yksbingo
     cooldown: 1m
     response:
       text: https://yksbingo.com
 
   - id: crash
-    aliases: [crash, carcrash, rearend, rearended, dashcam]
+    aliases:
+      - crash
+      - carcrash
+      - rearend
+      - rearended
+      - dashcam
     cooldown: 1m
     response:
       text: https://www.youtube.com/watch?v=aTBHQXzt_C0&feature=youtu.be
 
   - id: music
-    aliases: [music, soundtrack, songs, soundcloud]
+    aliases:
+      - music
+      - soundtrack
+      - songs
+      - soundcloud
     cooldown: 1m
     response:
       text: https://soundcloud.com/ykspod
 
   - id: sixpack
-    aliases: [sixpack, sixpacks, 6pack, 6packs, kaggle]
+    aliases:
+      - sixpack
+      - sixpacks
+      - 6pack
+      - 6packs
+      - kaggle
     cooldown: 1m
     response:
       text: https://www.kaggle.com/officerbribe/yks-six-pack
 
   - id: usenet
-    aliases: [usenet, stealing]
+    aliases:
+      - usenet
+      - stealing
     cooldown: 1m
     response:
       text: https://discord.com/channels/641743927799447553/682325261978697732/1140406217836081222
 
   - id: mailbag
-    aliases: [mailbag, address, pubox]
+    aliases:
+      - mailbag
+      - address
+      - pubox
     cooldown: 1m
     response:
       embed:
@@ -189,7 +226,10 @@ commands:
       reply: true
 
   - id: staysippin
-    aliases: [staysippin, staysipping, twodrinks]
+    aliases:
+      - staysippin
+      - staysipping
+      - twodrinks
     cooldown: 1m
     rate: 4
     guild_gate: 1m
@@ -207,7 +247,12 @@ commands:
         - staysippin/YoungOnion.jpg
 
   - id: gabe
-    aliases: [gabe, terrorists, thesouth, cancel, virtuesignal]
+    aliases:
+      - gabe
+      - terrorists
+      - thesouth
+      - cancel
+      - virtuesignal
     cooldown: 1m
     guild_gate: 1d
     response:
@@ -218,7 +263,9 @@ commands:
         Heading back to Hollywood Handbook-- even though everyone knows they're liberal California elites, they're able to restrain themselves from flinging shit long enough to record an hour-long podcast every week. Hope you guys know that by demonizing your political opponents, you're deepening the divide in America, and when Americans commit acts of terror, it's because of this environment that you're helping to perpetuate.
 
   - id: mug
-    aliases: [mug, burgymug]
+    aliases:
+      - mug
+      - burgymug
     cooldown: 1m
     relax_cooldown_when: burgy_day
     guild_gate: 1m
