@@ -14,67 +14,93 @@
 #   skip_user_ids: user IDs this command ignores
 #   relax_cooldown_when: burgy_day  (cooldown drops to 1s on that day; the only option so far)
 #   response: exactly one of
-#     text: "..."                 plus `reply: true` to reply to the message instead of just posting
-#     random_text: ["...", ...]   one at random; `reply: true` works here too
-#     file: barmes.jpg            an image in assets/ (optionally `name:` to rename the upload)
-#     random_file: [a.jpg, ...]   one image at random
-#     embed: {title: ..., ...}    a Discord embed, as in discord.Embed.from_dict
+#     text: ...           plus `reply: true` to reply to the message instead of just posting
+#     random_text:        a list; one is picked at random. `reply: true` works here too
+#     file: barmes.jpg    an image in assets/ (optionally `name:` to rename the upload)
+#     random_file:        a list of images in assets/; one is picked at random
+#     embed:              a Discord embed (title, description, color, footer, ...), as in
+#                         discord.Embed.from_dict
+#
+# Example:
+#   - id: music
+#     aliases: [music, songs]
+#     cooldown: 1m
+#     response:
+#       text: https://soundcloud.com/ykspod
 
 commands:
   - id: feet
     aliases: [feet]
     cooldown: 1h
     guild_gate: 3h
-    response: {text: "Is that you, Quentin?", reply: true}
+    response:
+      text: Is that you, Quentin?
+      reply: true
 
   # Easter eggs that echo a word back, at most once per 3 hours per server.
   - id: fubfay
     regex: ^fubfay$
     cooldown: 1h
     guild_gate: 3h
-    response: {text: fubfay, reply: true}
+    response:
+      text: fubfay
+      reply: true
 
   - id: garm
     regex: ^garm$
     cooldown: 1h
     guild_gate: 3h
-    response: {text: garm, reply: true}
+    response:
+      text: garm
+      reply: true
 
   - id: gorb
     regex: ^gorb$
     cooldown: 1h
     guild_gate: 3h
-    response: {text: gorb, reply: true}
+    response:
+      text: gorb
+      reply: true
 
   - id: grog
     regex: ^grog$
     cooldown: 1h
     guild_gate: 3h
-    response: {text: grog, reply: true}
+    response:
+      text: grog
+      reply: true
 
   - id: cunky
     regex: ^cunky$
     cooldown: 1h
     guild_gate: 3h
-    response: {text: cunky, reply: true}
+    response:
+      text: cunky
+      reply: true
 
   - id: bustard
     regex: ^bustard$
     cooldown: 1h
     guild_gate: 3h
-    response: {text: bustard, reply: true}
+    response:
+      text: bustard
+      reply: true
 
   - id: cunch
     regex: cunch
     cooldown: 1h
     guild_gate: 3h
-    response: {text: cunch wrap supreme, reply: true}
+    response:
+      text: cunch wrap supreme
+      reply: true
 
   - id: eve
     aliases: [eve]
     cooldown: 1m
     guild_gate: 1m
-    response: {text: "Who?", reply: true}
+    response:
+      text: Who?
+      reply: true
 
   - id: garth
     aliases: [garth, slickstuff, coolstuff, rawstuff, neatstuff]
@@ -86,7 +112,8 @@ commands:
     aliases: [barnes]
     cooldown: 1m
     guild_gate: 1m
-    response: {file: barmes.jpg}
+    response:
+      file: barmes.jpg
 
   - id: amogus
     aliases: [amogus, frustrating]
@@ -109,27 +136,32 @@ commands:
   - id: bongo
     aliases: [bongo]
     cooldown: 1m
-    response: {text: "https://ghostbongo.bigcartel.com"}
+    response:
+      text: https://ghostbongo.bigcartel.com
 
   - id: bingo
     aliases: [bingo, yksbingo]
     cooldown: 1m
-    response: {text: "https://yksbingo.com"}
+    response:
+      text: https://yksbingo.com
 
   - id: crash
     aliases: [crash, carcrash, rearend, rearended, dashcam]
     cooldown: 1m
-    response: {text: "https://www.youtube.com/watch?v=aTBHQXzt_C0&feature=youtu.be"}
+    response:
+      text: https://www.youtube.com/watch?v=aTBHQXzt_C0&feature=youtu.be
 
   - id: music
     aliases: [music, soundtrack, songs, soundcloud]
     cooldown: 1m
-    response: {text: "https://soundcloud.com/ykspod"}
+    response:
+      text: https://soundcloud.com/ykspod
 
   - id: sixpack
     aliases: [sixpack, sixpacks, 6pack, 6packs, kaggle]
     cooldown: 1m
-    response: {text: "https://www.kaggle.com/officerbribe/yks-six-pack"}
+    response:
+      text: https://www.kaggle.com/officerbribe/yks-six-pack
 
   - id: usenet
     aliases: [usenet, stealing]
@@ -145,13 +177,16 @@ commands:
         color: 0x83C133
         title: P.U. Box
         description: "540 W Main St #209\nGallatin, TN\n37066\nUSA"
-        footer: {text: Remember to put an embarrassing name on the package}
+        footer:
+          text: Remember to put an embarrassing name on the package
 
   - id: sporange
     regex: sporange
     cooldown: 1m
     guild_gate: 1m
-    response: {text: "it's a new kind of orange", reply: true}
+    response:
+      text: it's a new kind of orange
+      reply: true
 
   - id: staysippin
     aliases: [staysippin, staysipping, twodrinks]
@@ -188,4 +223,9 @@ commands:
     relax_cooldown_when: burgy_day
     guild_gate: 1m
     response:
-      random_file: [mug1.jpg, mug2.jpg, mug3.jpg, mug4.jpg, mug5.jpg]
+      random_file:
+        - mug1.jpg
+        - mug2.jpg
+        - mug3.jpg
+        - mug4.jpg
+        - mug5.jpg
