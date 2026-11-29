@@ -1,0 +1,316 @@
+# Simple commands: fixed responses to `!alias`, or to a regex anywhere in a message.
+#
+# Edit this file to add or change one; no Python changes needed. The bot reads it when it starts,
+# so restart it after editing. Point SIMPLE_COMMANDS_FILE at another file to use that instead.
+#
+# `uv run pytest tests/test_simple_commands.py` checks the file: that it parses, that ids and
+# aliases are unique, and that every image exists and is under Discord's 10 MB limit.
+#
+# Each entry:
+#   id:            unique name (used for the guild gate and in logs)
+#   aliases:       a list of command names, e.g. music and songs for !music and !songs.
+#                  Case-insensitive.
+#   regex:         OR a regex matched anywhere in a message (case-insensitive). Use one or the other.
+#   cooldown:      per-user cooldown, e.g. 30s, 1m, 3h, 1d (default 1s). The bot owner is exempt.
+#   rate:          uses allowed per cooldown window (default 1)
+#   guild_gate:    at most once per server per window, whoever triggers it, e.g. 1m
+#   skip_user_ids: a list of user IDs this command ignores
+#   only_when_mentioned: true  (regex only) fire only when the message mentions the bot
+#   response: exactly one of
+#     text: ...           plus `reply: true` to reply to the message instead of just posting.
+#                         {days_since:2021-04-07} in the text becomes the number of days since
+#                         that date (in BOT_TIMEZONE). Works in random_text too.
+#     random_text:        a list; one is picked at random. `reply: true` works here too
+#     file: barmes.jpg    an image in assets/ (optionally `name:` to rename the upload)
+#     random_file:        a list of images in assets/; one is picked at random
+#     embed:              a Discord embed (title, description, color, footer, ...), as in
+#                         discord.Embed.from_dict
+#     random_emoji:       a list of server emoji names; posts one the server has (or nothing)
+#     react: thestore     react to the message with that server emoji (if the server has it)
+#
+# Example:
+#   - id: music
+#     aliases:
+#       - music
+#       - songs
+#     cooldown: 1m
+#     response:
+#       text: https://soundcloud.com/ykspod
+
+commands:
+  - id: feet
+    aliases:
+      - feet
+    cooldown: 1h
+    guild_gate: 3h
+    response:
+      text: Is that you, Quentin?
+      reply: true
+
+  # Easter eggs that echo a word back, at most once per 3 hours per server.
+  - id: fubfay
+    regex: ^fubfay$
+    cooldown: 1h
+    guild_gate: 3h
+    response:
+      text: fubfay
+      reply: true
+
+  - id: garm
+    regex: ^garm$
+    cooldown: 1h
+    guild_gate: 3h
+    response:
+      text: garm
+      reply: true
+
+  - id: gorb
+    regex: ^gorb$
+    cooldown: 1h
+    guild_gate: 3h
+    response:
+      text: gorb
+      reply: true
+
+  - id: grog
+    regex: ^grog$
+    cooldown: 1h
+    guild_gate: 3h
+    response:
+      text: grog
+      reply: true
+
+  - id: cunky
+    regex: ^cunky$
+    cooldown: 1h
+    guild_gate: 3h
+    response:
+      text: cunky
+      reply: true
+
+  - id: bustard
+    regex: ^bustard$
+    cooldown: 1h
+    guild_gate: 3h
+    response:
+      text: bustard
+      reply: true
+
+  - id: cunch
+    regex: cunch
+    cooldown: 1h
+    guild_gate: 3h
+    response:
+      text: cunch wrap supreme
+      reply: true
+
+  - id: eve
+    aliases:
+      - eve
+    cooldown: 1m
+    guild_gate: 1m
+    response:
+      text: Who?
+      reply: true
+
+  - id: garth
+    aliases:
+      - garth
+      - slickstuff
+      - coolstuff
+      - rawstuff
+      - neatstuff
+    cooldown: 1h
+    response:
+      text: https://cdn.discordapp.com/attachments/1108848589196775526/1118513877685116958/videoplayback_2.mp4
+
+  - id: barnes
+    aliases:
+      - barnes
+    cooldown: 1m
+    guild_gate: 1m
+    response:
+      file: barmes.jpg
+
+  - id: amogus
+    aliases:
+      - amogus
+      - frustrating
+    cooldown: 1m
+    guild_gate: 1d
+    response:
+      text: >-
+        Hey everybody, for real, playing to frustrate each other is not a fun way to play
+        because we're all on the same team and that team is to have fun together and to make
+        it fun for all our audiences. And so when people make plays just to frustrate each
+        other and just to troll each other, there's enough of that in the world today, of
+        people trolling each other just to be mean and to be hurtful, and if we're gonna play
+        in this space together we need to do it because we want each other to have fun and
+        not because we're trying to frustrate each other, cause there's enough frustrating
+        things in the world right now and there's enough we can't control, and one of the
+        things we can control is that everyone is here to have fun and not waste each others'
+        time and so when we make decisions that are meant to troll each other, that's
+        something that bad people do.
+
+  - id: bongo
+    aliases:
+      - bongo
+    cooldown: 1m
+    response:
+      text: https://ghostbongo.bigcartel.com
+
+  - id: bingo
+    aliases:
+      - bingo
+      - yksbingo
+    cooldown: 1m
+    response:
+      text: https://yksbingo.com
+
+  - id: crash
+    aliases:
+      - crash
+      - carcrash
+      - rearend
+      - rearended
+      - dashcam
+    cooldown: 1m
+    response:
+      text: https://www.youtube.com/watch?v=aTBHQXzt_C0&feature=youtu.be
+
+  - id: music
+    aliases:
+      - music
+      - soundtrack
+      - songs
+      - soundcloud
+    cooldown: 1m
+    response:
+      text: https://soundcloud.com/ykspod
+
+  - id: sixpack
+    aliases:
+      - sixpack
+      - sixpacks
+      - 6pack
+      - 6packs
+      - kaggle
+    cooldown: 1m
+    response:
+      text: https://www.kaggle.com/officerbribe/yks-six-pack
+
+  - id: usenet
+    aliases:
+      - usenet
+      - stealing
+    cooldown: 1m
+    response:
+      text: https://discord.com/channels/641743927799447553/682325261978697732/1140406217836081222
+
+  - id: mailbag
+    aliases:
+      - mailbag
+      - address
+      - pubox
+    cooldown: 1m
+    response:
+      embed:
+        color: 0x83C133
+        title: P.U. Box
+        description: "540 W Main St #209\nGallatin, TN\n37066\nUSA"
+        footer:
+          text: Remember to put an embarrassing name on the package
+
+  - id: sporange
+    regex: sporange
+    cooldown: 1m
+    guild_gate: 1m
+    response:
+      text: it's a new kind of orange
+      reply: true
+
+  - id: staysippin
+    aliases:
+      - staysippin
+      - staysipping
+      - twodrinks
+    cooldown: 1m
+    rate: 4
+    guild_gate: 1m
+    response:
+      random_file:
+        - staysippin/8chbein.jpg
+        - staysippin/adhd_md.jpg
+        - staysippin/gta6.png
+        - staysippin/heycraisins.jpg
+        - staysippin/jf.jpg
+        - staysippin/jf-nyc.jpg
+        - staysippin/jf-time-magazine.jpg
+        - staysippin/kristin.jpg
+        - staysippin/mrs-craisins.jpg
+        - staysippin/YoungOnion.jpg
+
+  - id: gabe
+    aliases:
+      - gabe
+      - terrorists
+      - thesouth
+      - cancel
+      - virtuesignal
+    cooldown: 1m
+    guild_gate: 1d
+    response:
+      # `|-` keeps line breaks exactly as written, so each paragraph is one long line.
+      text: |-
+        Really wanted to like this podcast, the hosts are pretty funny and I'm a big fan of the South. But at this point I'm gonna cancel my Patreon; the constant one-sided trashing of conservatives is just too much. It would be one thing if the jabs were funny, but it's usually they're more along the lines of "some guy was talking to me about Alex Jones and I was like, I don't want to have this conversation". Just blatant unfunny virtue signaling to the presumably overwhelmingly liberal audience.
+
+        Heading back to Hollywood Handbook-- even though everyone knows they're liberal California elites, they're able to restrain themselves from flinging shit long enough to record an hour-long podcast every week. Hope you guys know that by demonizing your political opponents, you're deepening the divide in America, and when Americans commit acts of terror, it's because of this environment that you're helping to perpetuate.
+
+  - id: mug
+    aliases:
+      - mug
+      - burgymug
+    cooldown: 1m
+    guild_gate: 1m
+    response:
+      random_file:
+        - mug1.jpg
+        - mug2.jpg
+        - mug3.jpg
+        - mug4.jpg
+        - mug5.jpg
+
+  - id: burgy
+    aliases:
+      - burgy
+    cooldown: 1m
+    guild_gate: 1m
+    response:
+      text: Burgy left {days_since:2021-04-07} days ago.
+
+  - id: emma
+    aliases:
+      - emma
+    cooldown: 1m
+    guild_gate: 1m
+    response:
+      random_emoji:
+        - hornypest
+        - hornytoo
+        - emma
+        - emma2
+        - emma3
+
+  # Someone greeted the bot. The regex matches inside words too ("this" contains "hi"), but it
+  # only fires when the bot is mentioned.
+  - id: hello
+    regex: (hello|hey|hi|howdy|sup|good morning|good afternoon|good evening)
+    only_when_mentioned: true
+    cooldown: 1h
+    response:
+      text: Can't talk, I'm at work. Let's meet face-to-face.
+
+  - id: thestore
+    regex: '\b(a|an|da|the)\b [A-Za-z ]*\bstore\b'
+    response:
+      react: thestore

@@ -105,7 +105,7 @@ Most values carry over from the TypeScript bot's environment under the **same na
 | `PORT` | Host port for the `/healthz` endpoint | `PORT` (same) |
 | `POSTGRES_PASSWORD` | **A new, strong password** (see 2.3) | (new) |
 | `MONGO_URL` | Connection string for the old database, only for the import (see 2.4) | Built from `MONGO_HOST`, `MONGO_PORT`, `MONGO_USER`, `MONGO_PW`, `MONGO_DB` |
-| `BOT_TIMEZONE` | Timezone for `!today` and the April 7 Burgy-day rule. Default `America/Chicago`. | (the TS bot used the server clock) |
+| `BOT_TIMEZONE` | Timezone for `!today` and `{days_since:...}` in simple commands. Default `America/Chicago`. | (the TS bot used the server clock) |
 | `WHISPER_MODEL` | `tiny.en` (recommended; see the clip worker's README for others) | (was hard-coded) |
 | `WHISPER_IDLE_UNLOAD_SECONDS` | `300`: free the model after 5 idle minutes | (new) |
 | `GATHER_ALL_CLIPS` | Leave `false` (use `!backfillclips` later if needed) | `GATHER_ALL_CLIPS` (same meaning) |

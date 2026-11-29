@@ -32,20 +32,13 @@ def _is_owner(ctx: commands.Context[Any]) -> bool:
     return owner_id is not None and ctx.author.id == owner_id
 
 
-def akairo_cooldown(
-    ms: int, rate: int = 1, *, relax_when: Callable[[Any], bool] | None = None
-) -> Callable[[T], T]:
-    """Allow `rate` uses per user every `ms` milliseconds. The bot owner is exempt.
-
-    `relax_when(bot)` returning True swaps in the 1 s default instead (e.g. `!mug` on April 7).
-    """
+def akairo_cooldown(ms: int, rate: int = 1) -> Callable[[T], T]:
+    """Allow `rate` uses per user every `ms` milliseconds. The bot owner is exempt."""
     per = ms / 1000
 
     def factory(ctx: commands.Context[Any]) -> commands.Cooldown | None:
         if _is_owner(ctx):
             return None
-        if relax_when is not None and relax_when(ctx.bot):
-            return commands.Cooldown(1, DEFAULT_COOLDOWN_MS / 1000)
         return commands.Cooldown(rate, per)
 
     return commands.dynamic_cooldown(factory, commands.BucketType.user)
