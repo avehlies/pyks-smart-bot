@@ -45,7 +45,6 @@ def _build_trigger(bot: YKSBot, spec: SimpleCommand) -> Trigger:
         handler=handler,
         cooldown_ms=spec.cooldown_ms if spec.cooldown_ms is not None else DEFAULT_COOLDOWN_MS,
         rate=spec.rate,
-        guild_only=spec.require_guild,
     )
 
 
