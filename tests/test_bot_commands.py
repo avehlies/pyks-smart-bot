@@ -96,19 +96,14 @@ async def test_staysippin_allows_four_per_minute(bot: YKSBot, guild: FakeGuild) 
     assert [len(sent_files(ch)) for ch in channels] == [1, 1, 1, 1, 0]
 
 
-async def test_mug_cooldown_relaxed_on_burgy_day(
+async def test_mug_keeps_its_cooldown_on_burgy_day(
     bot: YKSBot, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     alice = FakeUser()
     set_today(monkeypatch, date(2026, 4, 7))
-    for _ in range(2):
-        await say(bot, FakeChannel(guild=FakeGuild()), "!mug", alice)
-        bot.get_command("mug")._buckets._cache.clear()  # skip past the 1 s default
-    # Both went through; on a normal day the second would be on a 60 s cooldown:
-    set_today(monkeypatch, date(2026, 4, 8))
     first, second = FakeChannel(guild=FakeGuild()), FakeChannel(guild=FakeGuild())
-    await say(bot, first, "!burgymug", alice)
-    await say(bot, second, "!burgymug", alice)
+    await say(bot, first, "!mug", alice)
+    await say(bot, second, "!burgymug", alice)  # same command, still on the 60 s cooldown
     assert len(sent_files(first)) == 1
     assert sent_files(second) == []
 

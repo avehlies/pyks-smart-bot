@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 import discord
 
-# Burgy left on 2021-04-07; every April 7 the !mug / !burgy cooldowns are lifted.
+# Burgy left on 2021-04-07; every April 7 the !burgy cooldown is lifted.
 BURGY_LEFT = date(2021, 4, 7)
 
 

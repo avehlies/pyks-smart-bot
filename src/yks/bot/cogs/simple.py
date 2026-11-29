@@ -28,9 +28,7 @@ def _build_command(bot: YKSBot, spec: SimpleCommand) -> commands.Command[Any, ..
         callback, name=spec.aliases[0], aliases=list(spec.aliases[1:]), hidden=True
     )
     if spec.cooldown_ms is not None:
-        command = akairo_cooldown(spec.cooldown_ms, spec.rate, relax_when=spec.relax_cooldown_when)(
-            command
-        )
+        command = akairo_cooldown(spec.cooldown_ms, spec.rate)(command)
     return command
 
 

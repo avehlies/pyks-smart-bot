@@ -12,17 +12,15 @@ from __future__ import annotations
 
 import random
 import re
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 import discord
 import yaml
 from pydantic import BaseModel, BeforeValidator, ConfigDict, model_validator
 
 from yks.bot.checks import DAY, HOUR, MINUTE, GuildGate
-from yks.bot.utils import bot_is_burgy_day
 from yks.config import DEFAULT_SIMPLE_COMMANDS_FILE
 
 
@@ -67,8 +65,6 @@ class SimpleCommand:
     rate: int = 1
     guild_gate_ms: int | None = None
     skip_user_ids: frozenset[int] = field(default_factory=frozenset)
-    # Returns True when the cooldown should drop to the 1 s default (e.g. April 7 for !mug).
-    relax_cooldown_when: Callable[[Any], bool] | None = None
 
     def __post_init__(self) -> None:
         if bool(self.aliases) == bool(self.regex):
@@ -76,9 +72,6 @@ class SimpleCommand:
 
 
 # --- loading the YAML file -------------------------------------------------------------------
-
-# Conditions a command can name in `relax_cooldown_when`; add new ones here.
-RELAX_CONDITIONS: dict[str, Callable[[Any], bool]] = {"burgy_day": bot_is_burgy_day}
 
 _UNITS_MS = {"ms": 1, "s": 1000, "m": MINUTE, "h": HOUR, "d": DAY}
 _DURATION = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)\s*$", re.IGNORECASE)
@@ -154,7 +147,6 @@ class _CommandEntry(BaseModel):
     rate: int = 1
     guild_gate: Duration = None
     skip_user_ids: list[int] = []
-    relax_cooldown_when: Literal[tuple(RELAX_CONDITIONS)] | None = None  # type: ignore[valid-type]
     response: _ResponseEntry
 
     def build(self) -> SimpleCommand:
@@ -166,9 +158,6 @@ class _CommandEntry(BaseModel):
             rate=self.rate,
             guild_gate_ms=self.guild_gate,
             skip_user_ids=frozenset(self.skip_user_ids),
-            relax_cooldown_when=(
-                RELAX_CONDITIONS[self.relax_cooldown_when] if self.relax_cooldown_when else None
-            ),
             response=self.response.build(),
         )
 

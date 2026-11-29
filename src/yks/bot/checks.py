@@ -37,7 +37,7 @@ def akairo_cooldown(
 ) -> Callable[[T], T]:
     """Allow `rate` uses per user every `ms` milliseconds. The bot owner is exempt.
 
-    `relax_when(bot)` returning True swaps in the 1 s default instead (e.g. `!mug` on April 7).
+    `relax_when(bot)` returning True swaps in the 1 s default instead (e.g. `!burgy` on April 7).
     """
     per = ms / 1000
 

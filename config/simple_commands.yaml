@@ -15,7 +15,6 @@
 #   rate:          uses allowed per cooldown window (default 1)
 #   guild_gate:    at most once per server per window, whoever triggers it, e.g. 1m
 #   skip_user_ids: a list of user IDs this command ignores
-#   relax_cooldown_when: burgy_day  (cooldown drops to 1s on that day; the only option so far)
 #   response: exactly one of
 #     text: ...           plus `reply: true` to reply to the message instead of just posting
 #     random_text:        a list; one is picked at random. `reply: true` works here too
@@ -267,7 +266,6 @@ commands:
       - mug
       - burgymug
     cooldown: 1m
-    relax_cooldown_when: burgy_day
     guild_gate: 1m
     response:
       random_file:

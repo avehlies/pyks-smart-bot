@@ -77,7 +77,6 @@ def test_parses_durations_and_responses() -> None:
         {"aliases": ["x"], "regex": "x", "response": {"text": "a"}},  # both triggers
         {"response": {"text": "a"}},  # no trigger
         {"aliases": ["x"], "cooldown": "soon", "response": {"text": "a"}},  # bad duration
-        {"aliases": ["x"], "relax_cooldown_when": "tuesday", "response": {"text": "a"}},
         {"aliases": ["x"], "typo": 1, "response": {"text": "a"}},  # unknown key
     ],
 )
