@@ -1,4 +1,7 @@
-"""Registers the config-driven commands from `yks.bot.simple_commands`."""
+"""Registers the config-driven commands from `config/simple_commands.yaml`.
+
+The file is read when the cog loads (at startup), so restart the bot to pick up edits.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +11,7 @@ import discord
 from discord.ext import commands
 
 from yks.bot.checks import DEFAULT_COOLDOWN_MS, akairo_cooldown
-from yks.bot.simple_commands import SIMPLE_COMMANDS, SimpleCommand, run_simple_command
+from yks.bot.simple_commands import SimpleCommand, load_simple_commands, run_simple_command
 from yks.bot.triggers import Trigger
 
 if TYPE_CHECKING:
@@ -55,7 +58,7 @@ class SimpleCommands(commands.Cog):
         self._trigger_names: list[str] = []
 
     async def cog_load(self) -> None:
-        for spec in SIMPLE_COMMANDS:
+        for spec in load_simple_commands(self.bot.settings.simple_commands_file):
             if spec.aliases:
                 command = _build_command(self.bot, spec)
                 self.bot.add_command(command)

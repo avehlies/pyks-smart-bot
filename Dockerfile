@@ -85,6 +85,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY alembic.ini ./
 COPY migrations migrations
 COPY assets assets
+COPY config config
 COPY src src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --package pyks-smart-bot

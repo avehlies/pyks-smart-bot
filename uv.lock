@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.13'",
@@ -1735,6 +1735,7 @@ dependencies = [
     { name = "httpx" },
     { name = "pillow" },
     { name = "pydantic-settings" },
+    { name = "pyyaml" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "tzdata" },
 ]
@@ -1764,6 +1765,7 @@ requires-dist = [
     { name = "pillow", specifier = ">=11" },
     { name = "pydantic-settings", specifier = ">=2.16" },
     { name = "pymongo", marker = "extra == 'migrate'", specifier = ">=4.10" },
+    { name = "pyyaml", specifier = ">=6.0" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.40" },
     { name = "tzdata", specifier = ">=2025.2" },
 ]

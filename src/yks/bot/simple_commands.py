@@ -1,7 +1,10 @@
 """Config-driven commands (port of `commands/config/simpleCommands.ts`).
 
+The commands themselves live in `config/simple_commands.yaml` (or the file `SIMPLE_COMMANDS_FILE`
+points at); this module loads and validates that file and sends the responses.
+
 Each entry is triggered either by `!alias` (a normal prefix command) or by a regex anywhere in a
-message (an easter egg), and answers with a fixed response. Cooldowns are per user; `guild_gate_ms`
+message (an easter egg), and answers with a fixed response. Cooldowns are per user; `guild_gate`
 additionally limits the command to once per guild per window, whoever triggers it.
 """
 
@@ -12,12 +15,15 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal
 
 import discord
+import yaml
+from pydantic import BaseModel, BeforeValidator, ConfigDict, model_validator
 
 from yks.bot.checks import DAY, HOUR, MINUTE, GuildGate
 from yks.bot.utils import bot_is_burgy_day
+from yks.config import DEFAULT_SIMPLE_COMMANDS_FILE
 
 
 @dataclass(frozen=True)
@@ -69,195 +75,135 @@ class SimpleCommand:
             raise ValueError(f"{self.id}: needs exactly one of aliases or regex")
 
 
-# Long copypastas, verbatim from the TypeScript bot.
-_AMOGUS = (
-    "Hey everybody, for real, playing to frustrate each other is not a fun way to play "
-    "because we're all on the same team and that team is to have fun together and to make "
-    "it fun for all our audiences. And so when people make plays just to frustrate each "
-    "other and just to troll each other, there's enough of that in the world today, of "
-    "people trolling each other just to be mean and to be hurtful, and if we're gonna play "
-    "in this space together we need to do it because we want each other to have fun and "
-    "not because we're trying to frustrate each other, cause there's enough frustrating "
-    "things in the world right now and there's enough we can't control, and one of the "
-    "things we can control is that everyone is here to have fun and not waste each others' "
-    "time and so when we make decisions that are meant to troll each other, that's "
-    "something that bad people do."
-)
+# --- loading the YAML file -------------------------------------------------------------------
 
-_GABE = (
-    "Really wanted to like this podcast, the hosts are pretty funny and I'm a big fan of "
-    "the South. But at this point I'm gonna cancel my Patreon; the constant one-sided "
-    "trashing of conservatives is just too much. It would be one thing if the jabs were "
-    "funny, but it's usually they're more along the lines of \"some guy was talking to me "
-    "about Alex Jones and I was like, I don't want to have this conversation\". Just "
-    "blatant unfunny virtue signaling to the presumably overwhelmingly liberal "
-    "audience.\n\nHeading back to Hollywood Handbook-- even though everyone knows they're "
-    "liberal California elites, they're able to restrain themselves from flinging shit "
-    "long enough to record an hour-long podcast every week. Hope you guys know that by "
-    "demonizing your political opponents, you're deepening the divide in America, and when "
-    "Americans commit acts of terror, it's because of this environment that you're helping "
-    "to perpetuate."
-)
+# Conditions a command can name in `relax_cooldown_when`; add new ones here.
+RELAX_CONDITIONS: dict[str, Callable[[Any], bool]] = {"burgy_day": bot_is_burgy_day}
 
-# Easter eggs that echo a word back, at most once per 3 hours per guild.
-_ECHO_GATE = 3 * HOUR
+_UNITS_MS = {"ms": 1, "s": 1000, "m": MINUTE, "h": HOUR, "d": DAY}
+_DURATION = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)\s*$", re.IGNORECASE)
 
-SIMPLE_COMMANDS: tuple[SimpleCommand, ...] = (
-    SimpleCommand(
-        id="feet",
-        aliases=("feet",),
-        cooldown_ms=HOUR,
-        guild_gate_ms=_ECHO_GATE,
-        response=Text("Is that you, Quentin?", reply=True),
-    ),
-    *(
-        SimpleCommand(
-            id=word,
-            regex=re.compile(rf"^{word}$", re.IGNORECASE),
-            cooldown_ms=HOUR,
-            guild_gate_ms=_ECHO_GATE,
-            response=Text(word, reply=True),
+
+def _parse_duration(value: Any) -> Any:
+    """`90s`, `1m`, `3h`, `1d` (or a bare number of milliseconds) -> milliseconds."""
+    if value is None or isinstance(value, int):
+        return value
+    if isinstance(value, str) and (match := _DURATION.match(value)):
+        return round(float(match[1]) * _UNITS_MS[match[2].lower()])
+    raise ValueError(f"not a duration: {value!r} (use e.g. 30s, 1m, 3h, 1d)")
+
+
+Duration = Annotated[int | None, BeforeValidator(_parse_duration)]
+
+
+class _FileEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: str
+    name: str | None = None
+
+
+def _file_entry(value: Any) -> Any:
+    return {"path": value} if isinstance(value, str) else value
+
+
+FileEntry = Annotated[_FileEntry, BeforeValidator(_file_entry)]
+
+
+class _ResponseEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str | None = None
+    random_text: list[str] | None = None
+    embed: dict[str, Any] | None = None
+    file: FileEntry | None = None
+    random_file: list[FileEntry] | None = None
+    reply: bool = False
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> _ResponseEntry:
+        kinds = [
+            k for k in ("text", "random_text", "embed", "file", "random_file") if getattr(self, k)
+        ]
+        if len(kinds) != 1:
+            raise ValueError(
+                "needs exactly one of text, random_text, embed, file, random_file"
+                + (f" (got {', '.join(kinds)})" if kinds else "")
+            )
+        if self.reply and kinds[0] not in ("text", "random_text"):
+            raise ValueError("reply only works with text or random_text")
+        return self
+
+    def build(self) -> Response:
+        if self.text is not None:
+            return Text(self.text, reply=self.reply)
+        if self.random_text:
+            return RandomText(tuple(self.random_text), reply=self.reply)
+        if self.embed:
+            return Embed(self.embed)
+        if self.file:
+            return File(self.file.path, self.file.name)
+        assert self.random_file
+        return RandomFile(tuple(File(f.path, f.name) for f in self.random_file))
+
+
+class _CommandEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    aliases: list[str] = []
+    regex: str | None = None
+    cooldown: Duration = None
+    rate: int = 1
+    guild_gate: Duration = None
+    skip_user_ids: list[int] = []
+    relax_cooldown_when: Literal[tuple(RELAX_CONDITIONS)] | None = None  # type: ignore[valid-type]
+    response: _ResponseEntry
+
+    def build(self) -> SimpleCommand:
+        return SimpleCommand(
+            id=self.id,
+            aliases=tuple(self.aliases),
+            regex=re.compile(self.regex, re.IGNORECASE) if self.regex else None,
+            cooldown_ms=self.cooldown,
+            rate=self.rate,
+            guild_gate_ms=self.guild_gate,
+            skip_user_ids=frozenset(self.skip_user_ids),
+            relax_cooldown_when=(
+                RELAX_CONDITIONS[self.relax_cooldown_when] if self.relax_cooldown_when else None
+            ),
+            response=self.response.build(),
         )
-        for word in ("fubfay", "garm", "gorb", "grog", "cunky", "bustard")
-    ),
-    SimpleCommand(
-        id="cunch",
-        regex=re.compile(r"cunch", re.IGNORECASE),
-        cooldown_ms=HOUR,
-        guild_gate_ms=_ECHO_GATE,
-        response=Text("cunch wrap supreme", reply=True),
-    ),
-    SimpleCommand(
-        id="eve",
-        aliases=("eve",),
-        cooldown_ms=MINUTE,
-        guild_gate_ms=MINUTE,
-        response=Text("Who?", reply=True),
-    ),
-    SimpleCommand(
-        id="garth",
-        aliases=("garth", "slickstuff", "coolstuff", "rawstuff", "neatstuff"),
-        cooldown_ms=HOUR,
-        response=Text(
-            "https://cdn.discordapp.com/attachments/1108848589196775526/1118513877685116958/videoplayback_2.mp4"
-        ),
-    ),
-    SimpleCommand(
-        id="barnes",
-        aliases=("barnes",),
-        cooldown_ms=MINUTE,
-        guild_gate_ms=MINUTE,
-        response=File("barmes.jpg"),
-    ),
-    SimpleCommand(
-        id="amogus",
-        aliases=("amogus", "frustrating"),
-        cooldown_ms=MINUTE,
-        guild_gate_ms=DAY,
-        response=Text(_AMOGUS),
-    ),
-    SimpleCommand(
-        id="bongo",
-        aliases=("bongo",),
-        cooldown_ms=MINUTE,
-        response=Text("https://ghostbongo.bigcartel.com"),
-    ),
-    SimpleCommand(
-        id="bingo",
-        aliases=("bingo", "yksbingo"),
-        cooldown_ms=MINUTE,
-        response=Text("https://yksbingo.com"),
-    ),
-    SimpleCommand(
-        id="crash",
-        aliases=("crash", "carcrash", "rearend", "rearended", "dashcam"),
-        cooldown_ms=MINUTE,
-        response=Text("https://www.youtube.com/watch?v=aTBHQXzt_C0&feature=youtu.be"),
-    ),
-    SimpleCommand(
-        id="music",
-        aliases=("music", "soundtrack", "songs", "soundcloud"),
-        cooldown_ms=MINUTE,
-        response=Text("https://soundcloud.com/ykspod"),
-    ),
-    SimpleCommand(
-        id="sixpack",
-        aliases=("sixpack", "sixpacks", "6pack", "6packs", "kaggle"),
-        cooldown_ms=MINUTE,
-        response=Text("https://www.kaggle.com/officerbribe/yks-six-pack"),
-    ),
-    SimpleCommand(
-        id="usenet",
-        aliases=("usenet", "stealing"),
-        cooldown_ms=MINUTE,
-        response=Text(
-            "https://discord.com/channels/641743927799447553/682325261978697732/1140406217836081222"
-        ),
-    ),
-    SimpleCommand(
-        id="mailbag",
-        aliases=("mailbag", "address", "pubox"),
-        cooldown_ms=MINUTE,
-        response=Embed(
-            {
-                "color": 0x83C133,
-                "title": "P.U. Box",
-                "description": "540 W Main St #209\nGallatin, TN\n37066\nUSA",
-                "footer": {"text": "Remember to put an embarrassing name on the package"},
-            }
-        ),
-    ),
-    SimpleCommand(
-        id="sporange",
-        regex=re.compile(r"sporange", re.IGNORECASE),
-        cooldown_ms=MINUTE,
-        guild_gate_ms=MINUTE,
-        response=Text("it's a new kind of orange", reply=True),
-    ),
-    SimpleCommand(
-        id="staysippin",
-        aliases=("staysippin", "staysipping", "twodrinks"),
-        cooldown_ms=MINUTE,
-        rate=4,
-        guild_gate_ms=MINUTE,
-        response=RandomFile(
-            tuple(
-                File(f"staysippin/{name}")
-                for name in (
-                    "8chbein.jpg",
-                    "adhd_md.jpg",
-                    "gta6.png",
-                    "heycraisins.jpg",
-                    "jf.jpg",
-                    "jf-nyc.jpg",
-                    "jf-time-magazine.jpg",
-                    "kristin.jpg",
-                    "mrs-craisins.jpg",
-                    "YoungOnion.jpg",
-                )
-            )
-        ),
-    ),
-    SimpleCommand(
-        id="gabe",
-        aliases=("gabe", "terrorists", "thesouth", "cancel", "virtuesignal"),
-        cooldown_ms=MINUTE,
-        guild_gate_ms=DAY,
-        response=Text(_GABE),
-    ),
-    SimpleCommand(
-        id="mug",
-        aliases=("mug", "burgymug"),
-        cooldown_ms=MINUTE,
-        relax_cooldown_when=bot_is_burgy_day,
-        guild_gate_ms=MINUTE,
-        response=RandomFile(
-            tuple(
-                File(path) for path in ("mug1.jpg", "mug2.jpg", "mug3.jpg", "mug4.jpg", "mug5.jpg")
-            )
-        ),
-    ),
-)
+
+
+class _CommandsFile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    commands: list[_CommandEntry]
+
+
+def parse_simple_commands(data: Any) -> tuple[SimpleCommand, ...]:
+    """Validate already-parsed YAML and build the commands. Raises ValueError on a bad file."""
+    commands = tuple(entry.build() for entry in _CommandsFile.model_validate(data).commands)
+    seen_ids: set[str] = set()
+    seen_aliases: set[str] = set()
+    for spec in commands:
+        if spec.id in seen_ids:
+            raise ValueError(f"duplicate id: {spec.id}")
+        seen_ids.add(spec.id)
+        for alias in spec.aliases:
+            if alias.lower() in seen_aliases:
+                raise ValueError(f"{spec.id}: alias {alias!r} is already used")
+            seen_aliases.add(alias.lower())
+    return commands
+
+
+def load_simple_commands(path: Path = DEFAULT_SIMPLE_COMMANDS_FILE) -> tuple[SimpleCommand, ...]:
+    """Read and validate the commands file. Raises ValueError, naming the file, if it's invalid."""
+    try:
+        with path.open(encoding="utf-8") as f:
+            return parse_simple_commands(yaml.safe_load(f))
+    except (yaml.YAMLError, ValueError) as e:  # pydantic's ValidationError is a ValueError
+        raise ValueError(f"{path}: {e}") from e
+
+
+# --- responding ------------------------------------------------------------------------------
 
 
 def _discord_file(item: File, assets_dir: Path) -> discord.File:

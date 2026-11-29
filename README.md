@@ -57,7 +57,9 @@ Without `TEST_DATABASE_URL`, the database tests are skipped.
 
 ### Adding a simple command
 
-Most fixed-response commands are a single entry in `SIMPLE_COMMANDS` in `src/yks/bot/simple_commands.py`; put any images in `assets/`. Tests check that aliases are unique and that every image exists and is under Discord's 10 MB upload limit.
+Fixed-response commands (`!music`, `!mug`, the regex easter eggs, ...) are entries in [`config/simple_commands.yaml`](config/simple_commands.yaml), with no Python changes needed; the top of that file lists every option. Put any images in `assets/`. The bot reads the file at startup, so restart it after an edit. `uv run pytest tests/test_simple_commands.py` checks the file: that it's valid, that ids and aliases are unique, and that every image exists and is under Discord's 10 MB upload limit.
+
+The file is baked into the Docker image. To change commands without rebuilding, mount your own copy and point `SIMPLE_COMMANDS_FILE` at it.
 
 ### Database migrations
 
@@ -81,11 +83,12 @@ src/yks/
     client.py           bot class: prefix, intents, global checks, extension loading
     checks.py           per-user cooldowns and per-guild rate gate
     triggers.py         regex "easter egg" triggers on ordinary messages
-    simple_commands.py  data table of config-driven commands (text/embed/file responses)
+    simple_commands.py  loads config/simple_commands.yaml and sends its responses
     welcome_image.py    the "JF has blessed your timeline" image (Pillow)
     episodes.py         embeds for !latest, !today and new-episode announcements
     cogs/               one module per feature
 assets/                 images the bot posts, plus the bundled DejaVu Sans font
+config/                 simple_commands.yaml: the fixed-response commands
 clip-worker/            the transcription sidecar (own package and tests)
 short-worker/           the YouTube Shorts sidecar (own package and tests)
 migrations/             Alembic migrations

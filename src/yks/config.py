@@ -29,6 +29,10 @@ DEFAULT_OWNER_ID = 293571605081358336
 
 # Repository root /assets (works for the editable install used in development and Docker).
 DEFAULT_ASSETS_DIR = Path(__file__).resolve().parents[2] / "assets"
+# The simple commands (`!music`, `!mug`, the easter eggs, ...), editable without touching code.
+DEFAULT_SIMPLE_COMMANDS_FILE = (
+    Path(__file__).resolve().parents[2] / "config" / "simple_commands.yaml"
+)
 
 
 def normalize_database_url(url: str) -> str:
@@ -73,6 +77,7 @@ class Settings(BaseSettings):
     # Local timezone for date-based behaviour ("today", Burgy day). The show is in Tennessee.
     bot_timezone: str = "America/Chicago"
     assets_dir: Path = DEFAULT_ASSETS_DIR
+    simple_commands_file: Path = DEFAULT_SIMPLE_COMMANDS_FILE
 
     # Walk the whole clip channel history on startup and record missed clips.
     gather_all_clips: bool = False

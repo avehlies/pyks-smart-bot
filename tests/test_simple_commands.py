@@ -2,10 +2,18 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import date
+from pathlib import Path
 
 import pytest
 
-from yks.bot.simple_commands import SIMPLE_COMMANDS, File, RandomFile
+from yks.bot.checks import HOUR, MINUTE
+from yks.bot.simple_commands import (
+    File,
+    RandomFile,
+    Text,
+    load_simple_commands,
+    parse_simple_commands,
+)
 from yks.bot.utils import days_since_burgy_left, find_emoji, is_burgy_day
 from yks.config import DEFAULT_ASSETS_DIR
 
@@ -13,6 +21,10 @@ from .fakes import FakeEmoji, FakeGuild
 
 # Discord's upload limit for servers without boosts.
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+
+# The shipped config/simple_commands.yaml. Loading it checks that it is valid and that ids and
+# aliases are unique.
+SIMPLE_COMMANDS = load_simple_commands()
 
 
 def _files() -> list[File]:
@@ -37,6 +49,57 @@ def test_asset_exists_and_is_uploadable(item: File) -> None:
     path = DEFAULT_ASSETS_DIR / item.path
     assert path.is_file()
     assert path.stat().st_size < MAX_UPLOAD_BYTES
+
+
+def _parse(**entry: object) -> object:
+    return parse_simple_commands({"commands": [{"id": "x", **entry}]})[0]
+
+
+def test_parses_durations_and_responses() -> None:
+    spec = _parse(
+        aliases=["x"], cooldown="90s", guild_gate="3h", response={"text": "hi", "reply": True}
+    )
+    assert spec.cooldown_ms == 90_000  # type: ignore[attr-defined]
+    assert spec.guild_gate_ms == 3 * HOUR  # type: ignore[attr-defined]
+    assert spec.response == Text("hi", reply=True)  # type: ignore[attr-defined]
+    spec = _parse(regex="^x$", cooldown=MINUTE, response={"file": {"path": "a.jpg", "name": "b"}})
+    assert spec.regex.match("X")  # type: ignore[attr-defined]  # case-insensitive
+    assert spec.cooldown_ms == MINUTE  # type: ignore[attr-defined]
+    assert spec.response == File("a.jpg", "b")  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"aliases": ["x"], "response": {}},  # no response
+        {"aliases": ["x"], "response": {"text": "a", "file": "b.jpg"}},  # two responses
+        {"aliases": ["x"], "response": {"file": "b.jpg", "reply": True}},  # reply needs text
+        {"aliases": ["x"], "regex": "x", "response": {"text": "a"}},  # both triggers
+        {"response": {"text": "a"}},  # no trigger
+        {"aliases": ["x"], "cooldown": "soon", "response": {"text": "a"}},  # bad duration
+        {"aliases": ["x"], "relax_cooldown_when": "tuesday", "response": {"text": "a"}},
+        {"aliases": ["x"], "typo": 1, "response": {"text": "a"}},  # unknown key
+    ],
+)
+def test_rejects_bad_entries(entry: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        _parse(**entry)
+
+
+def test_rejects_duplicate_aliases() -> None:
+    entries = [
+        {"id": "a", "aliases": ["same"], "response": {"text": "a"}},
+        {"id": "b", "aliases": ["SAME"], "response": {"text": "b"}},
+    ]
+    with pytest.raises(ValueError, match="already used"):
+        parse_simple_commands({"commands": entries})
+
+
+def test_load_names_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "bad.yaml"
+    path.write_text("commands: [{id: x, aliases: [x], response: {text: Who?}}]")
+    with pytest.raises(ValueError, match=r"bad\.yaml"):
+        load_simple_commands(path)
 
 
 def test_burgy_dates() -> None:
