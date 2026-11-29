@@ -19,7 +19,6 @@ EXTENSIONS: tuple[str, ...] = (
     "yks.bot.cogs.core",
     "yks.bot.cogs.triggers",
     "yks.bot.cogs.simple",
-    "yks.bot.cogs.fun",
     "yks.bot.cogs.help",
     "yks.bot.cogs.welcome",
     "yks.bot.cogs.feeds",

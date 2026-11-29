@@ -27,15 +27,15 @@ def make_ctx(command: commands.Command, author_id: int) -> SimpleNamespace:
 def test_guild_gate_blocks_until_ttl_expires() -> None:
     clock = FakeClock()
     gate = GuildGate(clock)
-    assert gate.try_acquire(10, "burgy", 60_000)
-    assert not gate.try_acquire(10, "burgy", 60_000)
+    assert gate.try_acquire(10, "cmd", 60_000)
+    assert not gate.try_acquire(10, "cmd", 60_000)
     # Other guilds and other keys are independent.
-    assert gate.try_acquire(11, "burgy", 60_000)
-    assert gate.try_acquire(10, "emma", 60_000)
+    assert gate.try_acquire(11, "cmd", 60_000)
+    assert gate.try_acquire(10, "other", 60_000)
     clock.now += 59.9
-    assert not gate.try_acquire(10, "burgy", 60_000)
+    assert not gate.try_acquire(10, "cmd", 60_000)
     clock.now += 0.2
-    assert gate.try_acquire(10, "burgy", 60_000)
+    assert gate.try_acquire(10, "cmd", 60_000)
 
 
 async def _noop(ctx: object) -> None:  # pragma: no cover - never invoked

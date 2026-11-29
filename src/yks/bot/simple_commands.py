@@ -4,7 +4,8 @@ The commands themselves live in `config/simple_commands.yaml` (or the file `SIMP
 points at); this module loads and validates that file and sends the responses.
 
 Each entry is triggered either by `!alias` (a normal prefix command) or by a regex anywhere in a
-message (an easter egg), and answers with a fixed response. Cooldowns are per user; `guild_gate`
+message (an easter egg), and answers with a fixed response: text, an embed, an image, a guild
+emoji, or a reaction on the triggering message. Cooldowns are per user; `guild_gate`
 additionally limits the command to once per guild per window, whoever triggers it.
 """
 
@@ -13,13 +14,16 @@ from __future__ import annotations
 import random
 import re
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Any
+from zoneinfo import ZoneInfo
 
 import discord
 import yaml
 from pydantic import BaseModel, BeforeValidator, ConfigDict, model_validator
 
+from yks.bot import utils
 from yks.bot.checks import DAY, HOUR, MINUTE, GuildGate
 from yks.config import DEFAULT_SIMPLE_COMMANDS_FILE
 
@@ -52,7 +56,24 @@ class RandomText:
     reply: bool = False
 
 
-Response = Text | Embed | File | RandomFile | RandomText
+@dataclass(frozen=True)
+class RandomEmoji:
+    names: tuple[str, ...]  # guild emoji names; sends one of those the guild has, or nothing
+
+
+@dataclass(frozen=True)
+class React:
+    emoji: str  # guild emoji name to react to the message with; nothing if the guild lacks it
+
+
+Response = Text | Embed | File | RandomFile | RandomText | RandomEmoji | React
+
+# `{days_since:2021-04-07}` in a text response becomes the number of days since that date.
+_DAYS_SINCE = re.compile(r"\{days_since:(\d{4}-\d{2}-\d{2})\}")
+
+
+def render_text(content: str, today: date) -> str:
+    return _DAYS_SINCE.sub(lambda m: str((today - date.fromisoformat(m[1])).days), content)
 
 
 @dataclass(frozen=True)
@@ -65,10 +86,14 @@ class SimpleCommand:
     rate: int = 1
     guild_gate_ms: int | None = None
     skip_user_ids: frozenset[int] = field(default_factory=frozenset)
+    # Regex triggers only: fire only when the message mentions the bot.
+    only_when_mentioned: bool = False
 
     def __post_init__(self) -> None:
         if bool(self.aliases) == bool(self.regex):
             raise ValueError(f"{self.id}: needs exactly one of aliases or regex")
+        if self.only_when_mentioned and not self.regex:
+            raise ValueError(f"{self.id}: only_when_mentioned only works with regex")
 
 
 # --- loading the YAML file -------------------------------------------------------------------
@@ -109,20 +134,23 @@ class _ResponseEntry(BaseModel):
     embed: dict[str, Any] | None = None
     file: FileEntry | None = None
     random_file: list[FileEntry] | None = None
+    random_emoji: list[str] | None = None
+    react: str | None = None
     reply: bool = False
 
     @model_validator(mode="after")
     def _exactly_one(self) -> _ResponseEntry:
-        kinds = [
-            k for k in ("text", "random_text", "embed", "file", "random_file") if getattr(self, k)
-        ]
+        kinds = [k for k in _RESPONSE_KINDS if getattr(self, k)]
         if len(kinds) != 1:
             raise ValueError(
-                "needs exactly one of text, random_text, embed, file, random_file"
+                f"needs exactly one of {', '.join(_RESPONSE_KINDS)}"
                 + (f" (got {', '.join(kinds)})" if kinds else "")
             )
         if self.reply and kinds[0] not in ("text", "random_text"):
             raise ValueError("reply only works with text or random_text")
+        for text in [self.text or "", *(self.random_text or [])]:
+            for day in _DAYS_SINCE.findall(text):
+                date.fromisoformat(day)  # raises ValueError on a date like 2021-13-40
         return self
 
     def build(self) -> Response:
@@ -134,8 +162,15 @@ class _ResponseEntry(BaseModel):
             return Embed(self.embed)
         if self.file:
             return File(self.file.path, self.file.name)
-        assert self.random_file
-        return RandomFile(tuple(File(f.path, f.name) for f in self.random_file))
+        if self.random_file:
+            return RandomFile(tuple(File(f.path, f.name) for f in self.random_file))
+        if self.random_emoji:
+            return RandomEmoji(tuple(self.random_emoji))
+        assert self.react
+        return React(self.react)
+
+
+_RESPONSE_KINDS = ("text", "random_text", "embed", "file", "random_file", "random_emoji", "react")
 
 
 class _CommandEntry(BaseModel):
@@ -147,6 +182,7 @@ class _CommandEntry(BaseModel):
     rate: int = 1
     guild_gate: Duration = None
     skip_user_ids: list[int] = []
+    only_when_mentioned: bool = False
     response: _ResponseEntry
 
     def build(self) -> SimpleCommand:
@@ -158,6 +194,7 @@ class _CommandEntry(BaseModel):
             rate=self.rate,
             guild_gate_ms=self.guild_gate,
             skip_user_ids=frozenset(self.skip_user_ids),
+            only_when_mentioned=self.only_when_mentioned,
             response=self.response.build(),
         )
 
@@ -200,9 +237,12 @@ def _discord_file(item: File, assets_dir: Path) -> discord.File:
     return discord.File(path, filename=item.name or path.name)
 
 
-async def send_response(response: Response, message: discord.Message, assets_dir: Path) -> None:
+async def send_response(
+    response: Response, message: discord.Message, *, assets_dir: Path, tz: ZoneInfo
+) -> None:
     match response:
         case Text(content, reply):
+            content = render_text(content, utils.local_today(tz))
             await (message.reply(content) if reply else message.channel.send(content))
         case Embed(embed):
             await message.channel.send(embed=discord.Embed.from_dict(embed))
@@ -211,12 +251,24 @@ async def send_response(response: Response, message: discord.Message, assets_dir
         case RandomFile(items):
             await message.channel.send(file=_discord_file(random.choice(items), assets_dir))
         case RandomText(items, reply):
-            content = random.choice(items)
+            content = render_text(random.choice(items), utils.local_today(tz))
             await (message.reply(content) if reply else message.channel.send(content))
+        case RandomEmoji(names):
+            found = [e for name in names if (e := utils.find_emoji(message.guild, name))]
+            if found:
+                await message.channel.send(str(random.choice(found)))
+        case React(name):
+            if (emoji := utils.find_emoji(message.guild, name)) is not None:
+                await message.add_reaction(emoji)
 
 
 async def run_simple_command(
-    spec: SimpleCommand, message: discord.Message, *, gate: GuildGate, assets_dir: Path
+    spec: SimpleCommand,
+    message: discord.Message,
+    *,
+    gate: GuildGate,
+    assets_dir: Path,
+    tz: ZoneInfo,
 ) -> bool:
     """Apply the command's guards, then respond. Returns True if a response was sent."""
     if message.author.id in spec.skip_user_ids:
@@ -227,5 +279,5 @@ async def run_simple_command(
         message.guild.id, spec.id, spec.guild_gate_ms
     ):
         return False
-    await send_response(spec.response, message, assets_dir)
+    await send_response(spec.response, message, assets_dir=assets_dir, tz=tz)
     return True

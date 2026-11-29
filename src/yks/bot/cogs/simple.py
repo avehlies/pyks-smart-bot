@@ -18,11 +18,19 @@ if TYPE_CHECKING:
     from yks.bot.client import YKSBot
 
 
+async def _run(bot: YKSBot, spec: SimpleCommand, message: discord.Message) -> None:
+    await run_simple_command(
+        spec,
+        message,
+        gate=bot.guild_gate,
+        assets_dir=bot.settings.assets_dir,
+        tz=bot.settings.tz,
+    )
+
+
 def _build_command(bot: YKSBot, spec: SimpleCommand) -> commands.Command[Any, ..., Any]:
     async def callback(ctx: commands.Context[Any]) -> None:
-        await run_simple_command(
-            spec, ctx.message, gate=bot.guild_gate, assets_dir=bot.settings.assets_dir
-        )
+        await _run(bot, spec, ctx.message)
 
     command: commands.Command[Any, ..., Any] = commands.Command(
         callback, name=spec.aliases[0], aliases=list(spec.aliases[1:]), hidden=True
@@ -36,9 +44,10 @@ def _build_trigger(bot: YKSBot, spec: SimpleCommand) -> Trigger:
     assert spec.regex is not None
 
     async def handler(message: discord.Message) -> None:
-        await run_simple_command(
-            spec, message, gate=bot.guild_gate, assets_dir=bot.settings.assets_dir
-        )
+        await _run(bot, spec, message)
+
+    def mentions_bot(message: discord.Message) -> bool:
+        return bot.user is not None and any(user.id == bot.user.id for user in message.mentions)
 
     return Trigger(
         name=f"simple:{spec.id}",
@@ -46,6 +55,7 @@ def _build_trigger(bot: YKSBot, spec: SimpleCommand) -> Trigger:
         handler=handler,
         cooldown_ms=spec.cooldown_ms if spec.cooldown_ms is not None else DEFAULT_COOLDOWN_MS,
         rate=spec.rate,
+        condition=mentions_bot if spec.only_when_mentioned else None,
     )
 
 

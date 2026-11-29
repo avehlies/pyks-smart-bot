@@ -74,7 +74,8 @@ class Settings(BaseSettings):
     # HTTP server (/healthz)
     port: int = 3000
 
-    # Local timezone for date-based behaviour ("today", Burgy day). The show is in Tennessee.
+    # Local timezone for date-based behaviour (!today, {days_since:...} in simple commands).
+    # The show is in Tennessee.
     bot_timezone: str = "America/Chicago"
     assets_dir: Path = DEFAULT_ASSETS_DIR
     simple_commands_file: Path = DEFAULT_SIMPLE_COMMANDS_FILE

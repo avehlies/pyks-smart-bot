@@ -15,13 +15,18 @@
 #   rate:          uses allowed per cooldown window (default 1)
 #   guild_gate:    at most once per server per window, whoever triggers it, e.g. 1m
 #   skip_user_ids: a list of user IDs this command ignores
+#   only_when_mentioned: true  (regex only) fire only when the message mentions the bot
 #   response: exactly one of
-#     text: ...           plus `reply: true` to reply to the message instead of just posting
+#     text: ...           plus `reply: true` to reply to the message instead of just posting.
+#                         {days_since:2021-04-07} in the text becomes the number of days since
+#                         that date (in BOT_TIMEZONE). Works in random_text too.
 #     random_text:        a list; one is picked at random. `reply: true` works here too
 #     file: barmes.jpg    an image in assets/ (optionally `name:` to rename the upload)
 #     random_file:        a list of images in assets/; one is picked at random
 #     embed:              a Discord embed (title, description, color, footer, ...), as in
 #                         discord.Embed.from_dict
+#     random_emoji:       a list of server emoji names; posts one the server has (or nothing)
+#     react: thestore     react to the message with that server emoji (if the server has it)
 #
 # Example:
 #   - id: music
@@ -274,3 +279,38 @@ commands:
         - mug3.jpg
         - mug4.jpg
         - mug5.jpg
+
+  - id: burgy
+    aliases:
+      - burgy
+    cooldown: 1m
+    guild_gate: 1m
+    response:
+      text: Burgy left {days_since:2021-04-07} days ago.
+
+  - id: emma
+    aliases:
+      - emma
+    cooldown: 1m
+    guild_gate: 1m
+    response:
+      random_emoji:
+        - hornypest
+        - hornytoo
+        - emma
+        - emma2
+        - emma3
+
+  # Someone greeted the bot. The regex matches inside words too ("this" contains "hi"), but it
+  # only fires when the bot is mentioned.
+  - id: hello
+    regex: (hello|hey|hi|howdy|sup|good morning|good afternoon|good evening)
+    only_when_mentioned: true
+    cooldown: 1h
+    response:
+      text: Can't talk, I'm at work. Let's meet face-to-face.
+
+  - id: thestore
+    regex: '\b(a|an|da|the)\b [A-Za-z ]*\bstore\b'
+    response:
+      react: thestore

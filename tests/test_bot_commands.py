@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from collections.abc import AsyncIterator
 from datetime import date
 
@@ -38,8 +37,6 @@ def channel(guild: FakeGuild) -> FakeChannel:
 
 def set_today(monkeypatch: pytest.MonkeyPatch, today: date) -> None:
     monkeypatch.setattr(bot_utils, "local_today", lambda tz: today)
-    # Extensions are loaded by discord.py and not attached to their package; go via sys.modules.
-    monkeypatch.setattr(sys.modules["yks.bot.cogs.fun"], "local_today", lambda tz: today)
 
 
 # --- simple commands ------------------------------------------------------------------------
@@ -96,11 +93,8 @@ async def test_staysippin_allows_four_per_minute(bot: YKSBot, guild: FakeGuild) 
     assert [len(sent_files(ch)) for ch in channels] == [1, 1, 1, 1, 0]
 
 
-async def test_mug_keeps_its_cooldown_on_burgy_day(
-    bot: YKSBot, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_mug_cooldown(bot: YKSBot) -> None:
     alice = FakeUser()
-    set_today(monkeypatch, date(2026, 4, 7))
     first, second = FakeChannel(guild=FakeGuild()), FakeChannel(guild=FakeGuild())
     await say(bot, first, "!mug", alice)
     await say(bot, second, "!burgymug", alice)  # same command, still on the 60 s cooldown
@@ -172,9 +166,6 @@ async def test_hello_needs_mention_and_doesnt_burn_cooldown(
     assert [s.content for s in channel.sent] == [
         "Can't talk, I'm at work. Let's meet face-to-face."
     ]
-
-
-# --- hand-written commands ------------------------------------------------------------------
 
 
 async def test_burgy(bot: YKSBot, channel: FakeChannel, monkeypatch: pytest.MonkeyPatch) -> None:

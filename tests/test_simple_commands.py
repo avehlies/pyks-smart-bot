@@ -13,8 +13,9 @@ from yks.bot.simple_commands import (
     Text,
     load_simple_commands,
     parse_simple_commands,
+    render_text,
 )
-from yks.bot.utils import days_since_burgy_left, find_emoji, is_burgy_day
+from yks.bot.utils import find_emoji
 from yks.config import DEFAULT_ASSETS_DIR
 
 from .fakes import FakeEmoji, FakeGuild
@@ -78,6 +79,9 @@ def test_parses_durations_and_responses() -> None:
         {"response": {"text": "a"}},  # no trigger
         {"aliases": ["x"], "cooldown": "soon", "response": {"text": "a"}},  # bad duration
         {"aliases": ["x"], "typo": 1, "response": {"text": "a"}},  # unknown key
+        {"aliases": ["x"], "response": {"text": "{days_since:2021-13-40}"}},  # bad date
+        {"aliases": ["x"], "only_when_mentioned": True, "response": {"text": "a"}},  # regex only
+        {"aliases": ["x"], "response": {"react": "e", "reply": True}},  # reply needs text
     ],
 )
 def test_rejects_bad_entries(entry: dict[str, object]) -> None:
@@ -101,10 +105,11 @@ def test_load_names_the_file(tmp_path: Path) -> None:
         load_simple_commands(path)
 
 
-def test_burgy_dates() -> None:
-    assert is_burgy_day(date(2030, 4, 7))
-    assert not is_burgy_day(date(2030, 4, 8))
-    assert days_since_burgy_left(date(2021, 4, 8)) == 1
+def test_days_since_placeholder() -> None:
+    assert render_text("left {days_since:2021-04-07} days ago", date(2021, 4, 8)) == (
+        "left 1 days ago"
+    )
+    assert render_text("no {placeholders} here", date(2021, 4, 8)) == "no {placeholders} here"
 
 
 def test_find_emoji_prefers_exact_then_partial() -> None:
