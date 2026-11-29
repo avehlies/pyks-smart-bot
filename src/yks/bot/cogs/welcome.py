@@ -53,7 +53,7 @@ _CHANNEL_MENTION = re.compile(r"^<#(\d+)>$")
 
 
 def resolve_channel(guild: discord.Guild, argument: str) -> Any | None:
-    """Find a channel by mention, ID, or (case-insensitive) name, like Akairo's `channel` type."""
+    """Find a channel by mention, ID, or (case-insensitive) name."""
     argument = argument.strip()
     match = _CHANNEL_MENTION.match(argument)
     if match or argument.isdigit():

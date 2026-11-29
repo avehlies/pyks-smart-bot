@@ -1,6 +1,6 @@
 """One-time import of the TypeScript bot's MongoDB data into Postgres.
 
-Reads the Akairo `MongooseProvider` collection (`models`: one `{id, settings}` document per guild,
+Reads the `MongooseProvider` collection (`models`: one `{id, settings}` document per guild,
 plus one for the bot user) and the `clips` collection, converts the JSON-in-strings formats, and
 upserts everything. Safe to run more than once: re-running updates rows instead of duplicating.
 
@@ -58,7 +58,7 @@ def snowflake_time(snowflake: int) -> datetime:
 
 
 def _json(value: Any) -> Any:
-    """Akairo values were often JSON strings (sometimes double-encoded); decode until not a str."""
+    """Old values were often JSON strings (sometimes double-encoded); decode until not a str."""
     for _ in range(3):
         if not isinstance(value, str):
             return value

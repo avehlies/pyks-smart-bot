@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import discord
 from discord.ext import commands
 
-from yks.bot.checks import DEFAULT_COOLDOWN_MS, akairo_cooldown
+from yks.bot.checks import DEFAULT_COOLDOWN_MS, user_cooldown
 from yks.bot.simple_commands import SimpleCommand, load_simple_commands, run_simple_command
 from yks.bot.triggers import Trigger
 
@@ -36,7 +36,7 @@ def _build_command(bot: YKSBot, spec: SimpleCommand) -> commands.Command[Any, ..
         callback, name=spec.aliases[0], aliases=list(spec.aliases[1:]), hidden=True
     )
     if spec.cooldown_ms is not None:
-        command = akairo_cooldown(spec.cooldown_ms, spec.rate)(command)
+        command = user_cooldown(spec.cooldown_ms, spec.rate)(command)
     return command
 
 

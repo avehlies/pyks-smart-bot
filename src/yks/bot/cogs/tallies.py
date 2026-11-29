@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import discord
 from discord.ext import commands, tasks
 
-from yks.bot.checks import HOUR, akairo_cooldown
+from yks.bot.checks import HOUR, user_cooldown
 from yks.db import ReactionTally, TallyKind
 from yks.db.tallies import delete_tally, prune_older_than, set_tally, top_tallies
 
@@ -185,7 +185,7 @@ class Tallies(commands.Cog):
 
     @commands.command(name="topmailbag", aliases=["topmail", "bestmailbag", "bestmail"])
     @commands.guild_only()
-    @akairo_cooldown(HOUR)
+    @user_cooldown(HOUR)
     async def top_mailbag(self, ctx: commands.Context[Any]) -> None:
         assert ctx.guild is not None
         since = datetime.now(UTC) - MAILBAG_WINDOW
@@ -212,7 +212,7 @@ class Tallies(commands.Cog):
 
     @commands.command(name="topkickstarters", aliases=["bestkickstarters", "topks", "bestks"])
     @commands.guild_only()
-    @akairo_cooldown(HOUR)
+    @user_cooldown(HOUR)
     async def top_kickstarters(self, ctx: commands.Context[Any]) -> None:
         assert ctx.guild is not None
         async with self.bot.db.session() as session:

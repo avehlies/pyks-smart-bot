@@ -1,9 +1,9 @@
 """Rate limiting that mirrors the TypeScript bot's behaviour.
 
-Akairo had two layers, both reproduced here:
+It had two layers, both reproduced here:
 
 * **Per-user cooldowns.** Each command allows `rate` uses per user within a `ms` window
-  (Akairo's `cooldown` + `ratelimit`). Every command without its own cooldown got a 1 s default.
+  (`cooldown` + `ratelimit`). Every command without its own cooldown got a 1 s default.
   The owner is exempt.
 * **Per-guild gate** (`client.globalRates`). Some commands fire at most once per guild per TTL
   no matter who triggers them. When gated, the command silently does nothing.
@@ -32,7 +32,7 @@ def _is_owner(ctx: commands.Context[Any]) -> bool:
     return owner_id is not None and ctx.author.id == owner_id
 
 
-def akairo_cooldown(ms: int, rate: int = 1) -> Callable[[T], T]:
+def user_cooldown(ms: int, rate: int = 1) -> Callable[[T], T]:
     """Allow `rate` uses per user every `ms` milliseconds. The bot owner is exempt."""
     per = ms / 1000
 
@@ -61,7 +61,7 @@ class MessageCooldown:
 
 
 class DefaultCooldown:
-    """Global check giving every command without its own cooldown Akairo's 1 s default."""
+    """Global check giving every command without its own cooldown a 1 s default."""
 
     def __init__(self, ms: int = DEFAULT_COOLDOWN_MS) -> None:
         self._per = ms / 1000

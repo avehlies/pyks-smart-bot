@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 import discord
 from discord.ext import commands
 
-from yks.bot.checks import MINUTE, akairo_cooldown
+from yks.bot.checks import MINUTE, user_cooldown
 
 if TYPE_CHECKING:
     from yks.bot.client import YKSBot
@@ -80,7 +80,7 @@ class Help(commands.Cog):
 
     @commands.command(name="help")
     @commands.guild_only()
-    @akairo_cooldown(MINUTE, rate=10)
+    @user_cooldown(MINUTE, rate=10)
     async def help(self, ctx: commands.Context[Any], category: str = "none") -> None:
         embed = build_help_embed(
             category,

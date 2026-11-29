@@ -1,14 +1,14 @@
 # pyks-smart-bot — Python rewrite plan
 
-Port of [`avehlies/yks-smart-bot`](https://github.com/avehlies/yks-smart-bot) (TypeScript, discord.js v13 + discord-akairo + MongoDB) to Python.
+Port of [`avehlies/yks-smart-bot`](https://github.com/avehlies/yks-smart-bot) (TypeScript, discord.js v13 + MongoDB) to Python.
 
 ## Decisions
 
 | Area | Decision |
 | --- | --- |
 | Discord library | **discord.py ≥ 2.7** (`discord.py[voice]` + `davey`). 2.7 adds DAVE (E2EE voice), which Discord has required since March 2026. |
-| Commands | Keep the `!` prefix commands with the same aliases. Mentioning the bot also works as a prefix and names are case-insensitive. (Akairo's `aliasReplacement` only expanded aliases that contain hyphens; none do, so it isn't ported.) Regex easter eggs stay as message listeners. `/findtheclimp` stays the only slash command. |
-| Database | **Postgres** with SQLAlchemy 2 (async) + asyncpg, and **Alembic** for migrations. Real tables replace Akairo's JSON-string blobs. A one-time import script brings over the Mongo data. |
+| Commands | Keep the `!` prefix commands with the same aliases. Mentioning the bot also works as a prefix and names are case-insensitive. (The TS bot's alias replacement only expanded aliases that contain hyphens; none do, so it isn't ported.) Regex easter eggs stay as message listeners. `/findtheclimp` stays the only slash command. |
+| Database | **Postgres** with SQLAlchemy 2 (async) + asyncpg, and **Alembic** for migrations. Real tables replace the TS bot's JSON-string blobs. A one-time import script brings over the Mongo data. |
 | Clip pipeline | A **separate `clip-worker` application** (its own package, image and container) downloads, transcribes and indexes clips. The bot records clips, backfills history and serves `!clip` / `/findtheclimp`, but contains nothing related to transcription. They coordinate through Postgres: a job-status column, `FOR UPDATE SKIP LOCKED`, and `LISTEN/NOTIFY` for instant pickup. |
 | Transcription | `faster-whisper` (`tiny.en` by default, configurable), in the separate clip-worker application. Replaces `@xenova/transformers`. |
 | Search | Postgres full-text search: a generated `tsvector` column + GIN index, queried with `websearch_to_tsquery` + `ts_rank`. |
@@ -60,13 +60,13 @@ Each phase ends with something runnable that can be tested on a test guild befor
 - `pyproject.toml`, ruff/pytest config, `.env.example` (same variable names as the TS bot; `DATABASE_URL` replaces `MONGO_*`).
 - Config, logging, async engine, Alembic, and the initial migration with every table above.
 - Bot client: intents (guilds, members, messages, message content, reactions, voice states); prefix `!` or a mention; case-insensitive; owner ID `293571605081358336`.
-- `checks.py`: an Akairo-style per-user cooldown (`ratelimit` uses per `cooldown` window, default 1 s for every command) and a `guild_gate(key, ttl)` that replaces `globalRates`.
+- `checks.py`: a per-user cooldown (`ratelimit` uses per `cooldown` window, default 1 s for every command) and a `guild_gate(key, ttl)` that replaces `globalRates`.
 - Global error handler (cooldown and check failures are silent, like the TS bot), plus an empty, configurable user blocklist (the old blacklist inhibitor).
 - Dockerfile + docker-compose with Postgres. **Done when:** `docker compose up` migrates the DB and the bot comes online. Owner-only `!ping` reports gateway and database latency.
 
 ### Phase 1 — Easter eggs and simple commands ✅
 - All 24 `simpleCommands` entries, as a Python data table (`yks/bot/simple_commands.py`): text / reply / embed / file / random file / random text, alias or regex triggers, per-user cooldowns, guild gate.
-- A message-trigger engine (`yks/bot/triggers.py`) replaces Akairo's regex commands: it runs only on messages that aren't valid commands, every matching trigger fires, and each has its own per-user cooldown.
+- A message-trigger engine (`yks/bot/triggers.py`) replaces the TS bot's regex commands: it runs only on messages that aren't valid commands, every matching trigger fires, and each has its own per-user cooldown.
 - `!burgy` (days since 2021-04-07; on April 7 its cooldown and `!mug`'s drop to the 1 s default), `!emma` (random guild emoji), `hello` (only when the bot is mentioned), the `the … store` reaction, `!help`.
 - `BOT_TIMEZONE` (default `America/Chicago`) decides what "today" is.
 
@@ -111,7 +111,7 @@ Each phase ends with something runnable that can be tested on a test guild befor
 - `!listen url <link>` (play any audio URL) is owner-only.
 
 ### Phase 9 — Data migration and cutover ✅
-- `yks-import-mongo` (`src/yks/tools/mongo_import.py`, optional `migrate` extra for pymongo) reads the Akairo `models` docs and the `clips` collection. It decodes the JSON-string values (the `rssChannel` channel dump, the `bestEpByUser` map entries, the tally JSON strings) and upserts idempotently. `--dry-run` shows counts and warnings first.
+- `yks-import-mongo` (`src/yks/tools/mongo_import.py`, optional `migrate` extra for pymongo) reads the `models` docs and the `clips` collection. It decodes the JSON-string values (the `rssChannel` channel dump, the `bestEpByUser` map entries, the tally JSON strings) and upserts idempotently. `--dry-run` shows counts and warnings first.
 - Clips: the channel, attachment ID and filename come from the stored URL. Existing transcripts are kept, so nothing is re-transcribed. Empty transcripts (the TS bot's failure marker) are queued again unless `--keep-empty-transcripts` is passed. Rows the new bot already recorded get the old transcript without overwriting newer worker output.
 - Tallies get their channel from the configured IDs, and a timestamp from `ts` or, failing that, the message's snowflake.
 - The full deploy and cutover runbook (including rollback) is in `docs/DEPLOY.md`.

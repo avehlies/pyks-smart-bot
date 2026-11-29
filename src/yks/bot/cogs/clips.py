@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import discord
 from discord.ext import commands
 
-from yks.bot.checks import MINUTE, akairo_cooldown
+from yks.bot.checks import MINUTE, user_cooldown
 from yks.bot.media import attachment_payload, is_audio_or_video
 from yks.db.clips import NewClip, mark_messages_deleted, random_clip, record_clips
 
@@ -107,7 +107,7 @@ class Clips(commands.Cog):
         name="clip", aliases=["clips", "randomclip", "climp", "climps", "randomclimp"]
     )
     @commands.guild_only()
-    @akairo_cooldown(MINUTE)
+    @user_cooldown(MINUTE)
     async def clip(self, ctx: commands.Context[Any]) -> None:
         for _ in range(MAX_PICKS):
             async with self.bot.db.session() as session:
