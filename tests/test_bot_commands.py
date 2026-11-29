@@ -64,12 +64,12 @@ async def test_guild_gate_blocks_other_users(bot: YKSBot, channel: FakeChannel) 
     assert [s.content for s in other.sent] == ["Who?"]
 
 
-async def test_require_guild_ignores_dms(bot: YKSBot) -> None:
+async def test_simple_commands_ignore_dms(bot: YKSBot) -> None:
     dm = FakeChannel(guild=None)
     await say(bot, dm, "!music", FakeUser())
+    await say(bot, dm, "!bongo", FakeUser())
+    await say(bot, dm, "fubfay", FakeUser())  # regex trigger
     assert dm.sent == []
-    await say(bot, dm, "!bongo", FakeUser())  # not guild-only
-    assert [s.content for s in dm.sent] == ["https://ghostbongo.bigcartel.com"]
 
 
 async def test_mention_prefix(bot: YKSBot, channel: FakeChannel) -> None:

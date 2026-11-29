@@ -60,7 +60,6 @@ class SimpleCommand:
     cooldown_ms: int | None = None  # None: the 1 s default
     rate: int = 1
     guild_gate_ms: int | None = None
-    require_guild: bool = False
     skip_user_ids: frozenset[int] = field(default_factory=frozenset)
     # Returns True when the cooldown should drop to the 1 s default (e.g. April 7 for !mug).
     relax_cooldown_when: Callable[[Any], bool] | None = None
@@ -110,7 +109,6 @@ SIMPLE_COMMANDS: tuple[SimpleCommand, ...] = (
         cooldown_ms=HOUR,
         guild_gate_ms=_ECHO_GATE,
         response=Text("Is that you, Quentin?", reply=True),
-        require_guild=True,
     ),
     *(
         SimpleCommand(
@@ -119,7 +117,6 @@ SIMPLE_COMMANDS: tuple[SimpleCommand, ...] = (
             cooldown_ms=HOUR,
             guild_gate_ms=_ECHO_GATE,
             response=Text(word, reply=True),
-            require_guild=True,
         )
         for word in ("fubfay", "garm", "gorb", "grog", "cunky", "bustard")
     ),
@@ -129,7 +126,6 @@ SIMPLE_COMMANDS: tuple[SimpleCommand, ...] = (
         cooldown_ms=HOUR,
         guild_gate_ms=_ECHO_GATE,
         response=Text("cunch wrap supreme", reply=True),
-        require_guild=True,
     ),
     SimpleCommand(
         id="eve",
@@ -137,7 +133,6 @@ SIMPLE_COMMANDS: tuple[SimpleCommand, ...] = (
         cooldown_ms=MINUTE,
         guild_gate_ms=MINUTE,
         response=Text("Who?", reply=True),
-        require_guild=True,
     ),
     SimpleCommand(
         id="garth",
@@ -153,7 +148,6 @@ SIMPLE_COMMANDS: tuple[SimpleCommand, ...] = (
         cooldown_ms=MINUTE,
         guild_gate_ms=MINUTE,
         response=File("barmes.jpg"),
-        require_guild=True,
     ),
     SimpleCommand(
         id="amogus",
@@ -161,7 +155,6 @@ SIMPLE_COMMANDS: tuple[SimpleCommand, ...] = (
         cooldown_ms=MINUTE,
         guild_gate_ms=DAY,
         response=Text(_AMOGUS),
-        require_guild=True,
     ),
     SimpleCommand(
         id="bongo",
@@ -176,38 +169,22 @@ SIMPLE_COMMANDS: tuple[SimpleCommand, ...] = (
         response=Text("https://yksbingo.com"),
     ),
     SimpleCommand(
-        id="bo",
-        aliases=("bo",),
-        cooldown_ms=HOUR,
-        response=Text("<@225822701132972034> can you handle this please.", reply=True),
-    ),
-    SimpleCommand(
         id="crash",
         aliases=("crash", "carcrash", "rearend", "rearended", "dashcam"),
         cooldown_ms=MINUTE,
         response=Text("https://www.youtube.com/watch?v=aTBHQXzt_C0&feature=youtu.be"),
     ),
     SimpleCommand(
-        id="ftp",
-        aliases=("ftp",),
-        cooldown_ms=MINUTE,
-        response=Text(
-            "https://discord.com/channels/641743927799447553/682325261978697732/1249099267927183391"
-        ),
-    ),
-    SimpleCommand(
         id="music",
         aliases=("music", "soundtrack", "songs", "soundcloud"),
         cooldown_ms=MINUTE,
         response=Text("https://soundcloud.com/ykspod"),
-        require_guild=True,
     ),
     SimpleCommand(
         id="sixpack",
         aliases=("sixpack", "sixpacks", "6pack", "6packs", "kaggle"),
         cooldown_ms=MINUTE,
         response=Text("https://www.kaggle.com/officerbribe/yks-six-pack"),
-        require_guild=True,
     ),
     SimpleCommand(
         id="usenet",
@@ -229,7 +206,6 @@ SIMPLE_COMMANDS: tuple[SimpleCommand, ...] = (
                 "footer": {"text": "Remember to put an embarrassing name on the package"},
             }
         ),
-        require_guild=True,
     ),
     SimpleCommand(
         id="sporange",
@@ -237,7 +213,6 @@ SIMPLE_COMMANDS: tuple[SimpleCommand, ...] = (
         cooldown_ms=MINUTE,
         guild_gate_ms=MINUTE,
         response=Text("it's a new kind of orange", reply=True),
-        require_guild=True,
     ),
     SimpleCommand(
         id="staysippin",
@@ -262,7 +237,6 @@ SIMPLE_COMMANDS: tuple[SimpleCommand, ...] = (
                 )
             )
         ),
-        require_guild=True,
     ),
     SimpleCommand(
         id="gabe",
@@ -270,7 +244,6 @@ SIMPLE_COMMANDS: tuple[SimpleCommand, ...] = (
         cooldown_ms=MINUTE,
         guild_gate_ms=DAY,
         response=Text(_GABE),
-        require_guild=True,
     ),
     SimpleCommand(
         id="mug",
@@ -283,7 +256,6 @@ SIMPLE_COMMANDS: tuple[SimpleCommand, ...] = (
                 File(path) for path in ("mug1.jpg", "mug2.jpg", "mug3.jpg", "mug4.jpg", "mug5.jpg")
             )
         ),
-        require_guild=True,
     ),
 )
 
@@ -314,12 +286,11 @@ async def run_simple_command(
     """Apply the command's guards, then respond. Returns True if a response was sent."""
     if message.author.id in spec.skip_user_ids:
         return False
-    if spec.require_guild and message.guild is None:
+    if message.guild is None:
         return False
-    if spec.guild_gate_ms is not None:
-        if message.guild is None:
-            return False
-        if not gate.try_acquire(message.guild.id, spec.id, spec.guild_gate_ms):
-            return False
+    if spec.guild_gate_ms is not None and not gate.try_acquire(
+        message.guild.id, spec.id, spec.guild_gate_ms
+    ):
+        return False
     await send_response(spec.response, message, assets_dir)
     return True
