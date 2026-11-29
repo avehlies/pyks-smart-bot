@@ -44,7 +44,7 @@ def _now_column() -> Mapped[datetime]:
 
 
 class GuildSettings(Base):
-    """Per-guild toggles. Replaces Akairo's `welcomeMsgDisabled` and `rssChannel` settings."""
+    """Per-guild toggles. Replaces the TS bot's `welcomeMsgDisabled` and `rssChannel` settings."""
 
     __tablename__ = "guild_settings"
 

@@ -1,7 +1,7 @@
-"""Message triggers: Akairo's regex commands.
+"""Message triggers: the regex easter eggs.
 
 A trigger fires when a message (that isn't a command) matches its pattern anywhere in the
-content. Like Akairo, every matching trigger runs, each with its own per-user cooldown.
+content. Every matching trigger runs, each with its own per-user cooldown.
 """
 
 from __future__ import annotations

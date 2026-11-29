@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# Failures the TypeScript bot ignored silently (Akairo emitted events nobody listened to).
+# Failures the TypeScript bot ignored silently.
 SILENT_ERRORS = (
     commands.CommandNotFound,
     commands.CommandOnCooldown,

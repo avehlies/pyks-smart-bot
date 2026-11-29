@@ -21,7 +21,7 @@ class Triggers(commands.Cog):
             return
         if not message.content:
             return
-        # Akairo only checked regex commands when the message wasn't a valid prefix command.
+        # Triggers only run when the message wasn't a valid prefix command.
         # Most messages don't start with a prefix, so check that before building a full context
         # (which discord.py's own command handling has to build for this message as well).
         prefixes = await self.bot.get_prefix(message)

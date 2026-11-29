@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 from discord.ext import commands
 
-from yks.bot.checks import DefaultCooldown, GuildGate, akairo_cooldown
+from yks.bot.checks import DefaultCooldown, GuildGate, user_cooldown
 
 OWNER_ID = 1
 
@@ -42,8 +42,8 @@ async def _noop(ctx: object) -> None:  # pragma: no cover - never invoked
     pass
 
 
-def test_akairo_cooldown_factory_exempts_owner() -> None:
-    command = akairo_cooldown(60_000, rate=4)(commands.command(name="x")(_noop))
+def test_user_cooldown_factory_exempts_owner() -> None:
+    command = user_cooldown(60_000, rate=4)(commands.command(name="x")(_noop))
     factory = command._buckets._factory
     assert factory(make_ctx(command, OWNER_ID)) is None
     cooldown = factory(make_ctx(command, 2))
@@ -64,6 +64,6 @@ def test_default_cooldown_one_use_per_second_per_user() -> None:
 
 def test_default_cooldown_skips_commands_with_their_own() -> None:
     check = DefaultCooldown()
-    command = akairo_cooldown(60_000)(commands.command(name="limited")(_noop))
+    command = user_cooldown(60_000)(commands.command(name="limited")(_noop))
     assert check(make_ctx(command, 2))
     assert check(make_ctx(command, 2))  # left to the command's own cooldown

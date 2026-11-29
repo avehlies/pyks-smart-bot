@@ -13,7 +13,7 @@ def local_today(tz: ZoneInfo) -> date:
 
 
 def find_emoji(guild: discord.Guild | None, name: str) -> discord.Emoji | None:
-    """Find a guild emoji by name, like Akairo's `resolveEmoji`.
+    """Find a guild emoji by name.
 
     Exact (case-insensitive) name first, then the first emoji whose name contains `name`.
     """

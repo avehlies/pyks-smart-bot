@@ -11,7 +11,7 @@ import discord
 from discord.ext import commands, tasks
 from sqlalchemy import select
 
-from yks.bot.checks import MINUTE, akairo_cooldown
+from yks.bot.checks import MINUTE, user_cooldown
 from yks.bot.episodes import (
     ANNOUNCEMENT_EMOJIS,
     MAIN_COLOR,
@@ -118,7 +118,7 @@ class Feeds(commands.Cog):
 
     @commands.command(name="today")
     @commands.guild_only()
-    @akairo_cooldown(MINUTE)
+    @user_cooldown(MINUTE)
     async def today(self, ctx: commands.Context[Any]) -> None:
         main, bonus = await asyncio.gather(self.main_feed(), self.bonus_feed())
         if main is None and bonus is None:
@@ -136,7 +136,7 @@ class Feeds(commands.Cog):
 
     @commands.command(name="best")
     @commands.guild_only()
-    @akairo_cooldown(30 * MINUTE)
+    @user_cooldown(30 * MINUTE)
     async def best(self, ctx: commands.Context[Any], episode: str = "") -> None:
         assert ctx.guild is not None
         number = int(episode) if episode.strip().lstrip("-").isdigit() else None

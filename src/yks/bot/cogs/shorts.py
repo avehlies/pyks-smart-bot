@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import discord
 from discord.ext import commands, tasks
 
-from yks.bot.checks import SECOND, akairo_cooldown
+from yks.bot.checks import SECOND, user_cooldown
 from yks.db.models import YouTubeShort
 from yks.db.shorts import claim_unannounced, random_short, release_claim, set_announced_message
 
@@ -57,7 +57,7 @@ class Shorts(commands.Cog):
 
     @commands.command(name="short", aliases=["shorts"])
     @commands.guild_only()
-    @akairo_cooldown(10 * SECOND)
+    @user_cooldown(10 * SECOND)
     async def short(self, ctx: commands.Context[Any]) -> None:
         async with self.bot.db.session() as session:
             picked = await random_short(session)
