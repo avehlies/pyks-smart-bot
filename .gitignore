@@ -218,3 +218,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Claude Code worktrees (the shared .venv is symlinked into each; see .claude/settings.json)
+.claude/worktrees/
