@@ -30,6 +30,9 @@ class Job:
     filename: str
     attempts: int  # including this one
     redo: bool = False  # re-transcribing a `done` clip made with another model
+    # A redo's transcript and model before this run, to log next to the new ones.
+    old_transcription: str | None = None
+    old_model: str | None = None
 
 
 def backoff(attempts: int) -> timedelta:
@@ -94,7 +97,8 @@ class ClipQueue:
                 FOR UPDATE SKIP LOCKED
                 LIMIT 1
             )
-            RETURNING id, channel_id, message_id, attachment_id, url, filename, attempts
+            RETURNING id, channel_id, message_id, attachment_id, url, filename, attempts,
+                transcription AS old_transcription, transcribed_model AS old_model
             """,
             self.model,
             max_attempts,
