@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import sys
 import time
 import types
@@ -396,7 +397,11 @@ async def insert_done(
 
 
 async def test_redo_replaces_an_old_models_transcript(
-    worker: Worker, pool: asyncpg.Pool, fake_discord: FakeDiscord, transcriber: FakeTranscriber
+    worker: Worker,
+    pool: asyncpg.Pool,
+    fake_discord: FakeDiscord,
+    transcriber: FakeTranscriber,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     clip_id = await insert_done(pool, 10, "tiny.en")
     fake_discord.messages[10] = [10]
@@ -414,7 +419,13 @@ async def test_redo_replaces_an_old_models_transcript(
     assert (row["status"], row["claimed_at"], row["attempts"]) == ("done", None, 0)
 
     transcriber.gate = None
-    assert await worker.process_one() is True
+    with caplog.at_level(logging.INFO, logger="yks_clip_worker.worker"):
+        assert await worker.process_one() is True
+    assert (
+        f"Clip {clip_id} re-transcribed (tiny.en -> {MODEL})\n"
+        "  before: old words\n"
+        "  after:  oh no they did another one"
+    ) in caplog.messages
     row = await clip_row(pool, clip_id)
     assert (row["status"], row["transcription"]) == ("done", "oh no they did another one")
     assert (row["transcribed_model"], row["attempts"], row["claimed_at"]) == (MODEL, 0, None)

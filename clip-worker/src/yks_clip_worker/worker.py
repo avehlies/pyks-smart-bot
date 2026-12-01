@@ -93,6 +93,15 @@ class Worker:
             text = await self.transcriber.transcribe(path)
         await self.queue.complete(job, text)
         log.info("Clip %s done: %d characters", job.id, len(text))
+        if job.redo:
+            log.info(
+                "Clip %s re-transcribed (%s -> %s)\n  before: %s\n  after:  %s",
+                job.id,
+                job.old_model,
+                self.queue.model,
+                job.old_transcription or "(empty)",
+                text or "(empty)",
+            )
 
     async def _download(self, job: Job, directory: Path) -> Path | None:
         """Download the clip. Returns None if the job was already recorded as deleted/failed.
