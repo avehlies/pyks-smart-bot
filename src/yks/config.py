@@ -1,7 +1,6 @@
 """Runtime configuration, read from environment variables (and a `.env` file if present).
 
-Variable names match the TypeScript bot so an existing `.env` mostly carries over;
-`DATABASE_URL` replaces the old `MONGO_*` variables.
+Variable names match the TypeScript bot so an existing `.env` mostly carries over.
 """
 
 from __future__ import annotations

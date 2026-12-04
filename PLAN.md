@@ -1,6 +1,6 @@
 # pyks-smart-bot — Python rewrite plan
 
-Port of [`avehlies/yks-smart-bot`](https://github.com/avehlies/yks-smart-bot) (TypeScript, discord.js v13 + MongoDB) to Python.
+Port of [`avehlies/yks-smart-bot`](https://github.com/avehlies/yks-smart-bot) (TypeScript, discord.js v13) to Python.
 
 ## Decisions
 
@@ -8,7 +8,7 @@ Port of [`avehlies/yks-smart-bot`](https://github.com/avehlies/yks-smart-bot) (T
 | --- | --- |
 | Discord library | **discord.py ≥ 2.7** (`discord.py[voice]` + `davey`). 2.7 adds DAVE (E2EE voice), which Discord has required since March 2026. |
 | Commands | Keep the `!` prefix commands with the same aliases. Mentioning the bot also works as a prefix and names are case-insensitive. (The TS bot's alias replacement only expanded aliases that contain hyphens; none do, so it isn't ported.) Regex easter eggs stay as message listeners. `/findtheclimp` stays the only slash command. |
-| Database | **Postgres** with SQLAlchemy 2 (async) + asyncpg, and **Alembic** for migrations. Real tables replace the TS bot's JSON-string blobs. A one-time import script brings over the Mongo data. |
+| Database | **Postgres** with SQLAlchemy 2 (async) + asyncpg, and **Alembic** for migrations. Real tables replace the TS bot's JSON-string blobs. |
 | Clip pipeline | A **separate `clip-worker` application** (its own package, image and container) downloads, transcribes and indexes clips. The bot records clips, backfills history and serves `!clip` / `/findtheclimp`, but contains nothing related to transcription. They coordinate through Postgres: a job-status column, `FOR UPDATE SKIP LOCKED`, and `LISTEN/NOTIFY` for instant pickup. |
 | Transcription | `faster-whisper` (`tiny.en` by default, configurable), in the separate clip-worker application. Replaces `@xenova/transformers`. |
 | Search | Postgres full-text search: a generated `tsvector` column + GIN index, queried with `websearch_to_tsquery` + `ts_rank`. |
@@ -37,7 +37,6 @@ pyks-smart-bot/
       checks.py             # per-user cooldowns + per-guild "global rate" gate
       web.py                # /healthz
       cogs/                 # one module per feature (below)
-  scripts/migrate_from_mongo.py
   tests/
 ```
 
@@ -57,7 +56,7 @@ pyks-smart-bot/
 Each phase ends with something runnable that can be tested on a test guild before moving on.
 
 ### Phase 0 — Foundations ✅
-- `pyproject.toml`, ruff/pytest config, `.env.example` (same variable names as the TS bot; `DATABASE_URL` replaces `MONGO_*`).
+- `pyproject.toml`, ruff/pytest config, `.env.example` (same variable names as the TS bot, plus `DATABASE_URL`).
 - Config, logging, async engine, Alembic, and the initial migration with every table above.
 - Bot client: intents (guilds, members, messages, message content, reactions, voice states); prefix `!` or a mention; case-insensitive; owner ID `293571605081358336`.
 - `checks.py`: a per-user cooldown (`ratelimit` uses per `cooldown` window, default 1 s for every command) and a `guild_gate(key, ttl)` that replaces `globalRates`.
@@ -110,12 +109,6 @@ Each phase ends with something runnable that can be tested on a test guild befor
 - ⏸ ⏹ ▶️ reaction controls on the Now playing message; stop asks ✅/❌ with a 10 s timeout, and only the person who reacted can answer. Status updates ("Paused at …", "Resuming.", "Finished playing episode.") go into one reply that's edited in place. Temp files and the voice connection are cleaned up on finish, error or failed download.
 - `!listen url <link>` (play any audio URL) is owner-only.
 
-### Phase 9 — Data migration and cutover ✅
-- `yks-import-mongo` (`src/yks/tools/mongo_import.py`, optional `migrate` extra for pymongo) reads the `models` docs and the `clips` collection. It decodes the JSON-string values (the `rssChannel` channel dump, the `bestEpByUser` map entries, the tally JSON strings) and upserts idempotently. `--dry-run` shows counts and warnings first.
-- Clips: the channel, attachment ID and filename come from the stored URL. Existing transcripts are kept, so nothing is re-transcribed. Empty transcripts (the TS bot's failure marker) are queued again unless `--keep-empty-transcripts` is passed. Rows the new bot already recorded get the old transcript without overwriting newer worker output.
-- Tallies get their channel from the configured IDs, and a timestamp from `ts` or, failing that, the message's snowflake.
-- The full deploy and cutover runbook (including rollback) is in `docs/DEPLOY.md`.
-
 ### Backlog
 - Revive `!kickstarter` / `!realorfake` / `!episode` on a current LLM API (and product images).
 - `!cassie` (Unsplash frog).
@@ -145,7 +138,7 @@ Each phase ends with something runnable that can be tested on a test guild befor
 - `!today` compares dates in `BOT_TIMEZONE` (the TS bot used the server's clock, UTC in Docker), so a late-evening release counts for the right day.
 - A feed outage crashed `!latest`, `!today`, `!best` and the watcher; they now reply with "Couldn't reach the podcast feed right now", or skip that poll.
 - The "Listening to …" presence was only set when a new bonus episode appeared, so it vanished after every restart; it's now set on the first poll.
-- On a fresh database the watcher announced the current episodes as new on first start; it now just records them. (After the Phase 9 data import, the old "last seen" titles carry over anyway.)
+- On a fresh database the watcher announced the current episodes as new on first start; it now just records them.
 - `!best` read the newest episode number from the first feed item only, so an unnumbered bonus item at the top made every new vote "Not an episode."; it now uses the highest numbered episode. It also says "1 vote", not "1 votes".
 - The internal `newEp` argument of `!latest` is no longer user-visible (anyone could trigger the announcement reactions).
 - Reaction tallies were +1/-1 counters, so events missed while the bot was down left them wrong forever; they now store the real count read from Discord on every event.
@@ -154,4 +147,4 @@ Each phase ends with something runnable that can be tested on a test guild befor
 
 ## Environment variables
 
-`AUTH_TOKEN`, `DATABASE_URL`, `YKS_GUILD_ID`, `YKS_CLIP_CHANNEL_ID`, `YKS_MAILBAG_CHANNEL_ID`, `YKS_KICKSTARTER_BOT_CHANNEL_ID`, `MAIN_FEED_RSS`, `BONUS_FEED_RSS`, `PORT` (default 3000), `GATHER_ALL_CLIPS`, `BOT_TIMEZONE`, `MONGO_URL` (migration script only). Clip worker: `WHISPER_MODEL` (default `tiny.en`), `WHISPER_DEVICE`, `WHISPER_COMPUTE_TYPE`, `MAX_ATTEMPTS` (see `clip-worker/README.md`).
+`AUTH_TOKEN`, `DATABASE_URL`, `YKS_GUILD_ID`, `YKS_CLIP_CHANNEL_ID`, `YKS_MAILBAG_CHANNEL_ID`, `YKS_KICKSTARTER_BOT_CHANNEL_ID`, `MAIN_FEED_RSS`, `BONUS_FEED_RSS`, `PORT` (default 3000), `GATHER_ALL_CLIPS`, `BOT_TIMEZONE`. Clip worker: `WHISPER_MODEL` (default `tiny.en`), `WHISPER_DEVICE`, `WHISPER_COMPUTE_TYPE`, `MAX_ATTEMPTS` (see `clip-worker/README.md`).

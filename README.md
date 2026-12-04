@@ -13,14 +13,13 @@ This starts Postgres, applies migrations (`migrate` service), the bot, the **cli
 
 After the first deploy (and whenever slash commands change), send `!sync` as the bot owner to register `/findtheclimp`. Global registration can take a while to appear; `!sync here` registers it in the current server instantly.
 
-## Deploying and moving over from the TypeScript bot
+## Deploying
 
 See **[docs/DEPLOY.md](docs/DEPLOY.md)** for the full runbook:
 - server requirements and Discord settings
 - `.env`
-- importing the MongoDB data
-- the switch-over, with checks
-- backups, updates, rollback and troubleshooting
+- first start, with checks
+- backups, updates and troubleshooting
 
 ## Local development
 

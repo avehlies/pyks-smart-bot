@@ -90,7 +90,7 @@ UPDATE clips SET transcribed_model = 'small.en' WHERE status = 'done' AND transc
 UPDATE clips SET transcribed_model = 'unknown' WHERE status = 'done' AND transcribed_model IS NULL;
 ```
 
-Clips brought over by `yks-import-mongo` are labelled `yks-smart-bot`, so they're redone automatically.
+Clips labelled `yks-smart-bot` (transcribed by the old TypeScript bot) are redone automatically.
 
 To check progress:
 
