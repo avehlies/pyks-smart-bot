@@ -31,8 +31,7 @@ Cold builds with `--no-cache` were about the same on both (~3 min for both image
 is mostly downloads and bytecode compilation.
 
 Verified on the final images: both CI check commands pass. `alembic upgrade head` runs against a
-throwaway Postgres. The bot finds `/app/assets`, `ffmpeg` and `uv`, and
-`uv run --no-sync --with "pymongo>=4.10" yks-import-mongo --help` works. The worker runs as `worker`,
+throwaway Postgres. The bot finds `/app/assets`, `ffmpeg` and `uv`. The worker runs as `worker`,
 owns `/models`, has no uv, and starts (exits on the missing `AUTH_TOKEN`, as expected).
 `docker compose config` and `docker compose build` succeed.
 
@@ -44,7 +43,7 @@ owns `/models`, has no uv, and starts (exits on the missing `AUTH_TOKEN`, as exp
 | apt | `ffmpeg` (voice playback) | none (PyAV ships its own ffmpeg libs) |
 | `uv sync` | root package (implicitly) | `--package yks-clip-worker` |
 | Runtime files | `src`, `migrations`, `alembic.ini`, `assets` | `clip-worker/src` |
-| Runtime needs uv | **yes**: DEPLOY.md runs `uv run --no-sync --with pymongo yks-import-mongo` in the bot container | no |
+| Runtime needs uv | yes | no |
 | User | `yks` (1000) | `worker` (1000), owns `/models` (`HF_HOME`) |
 
 Compose builds the bot image twice (for `migrate` and `bot`, both `build: .`) and the worker once. CI
@@ -145,8 +144,8 @@ metadata is copied, `HF_HOME` volume, and so on).
 - **`--package pyks-smart-bot` is now explicit** for the bot. Today it relies on `uv sync`
   defaulting to the workspace root.
 - **The bot's final `/app` keeps today's contents**, including `pyproject.toml`, `uv.lock` and the
-  worker's `pyproject.toml`/`README.md` (metadata only), so the `uv run --no-sync --with pymongo`
-  command in DEPLOY.md keeps finding the workspace. It does not contain `clip-worker/src`.
+  worker's `pyproject.toml`/`README.md` (metadata only), so `uv run` in the bot container
+  keeps finding the workspace. It does not contain `clip-worker/src`.
 - **The worker image drops uv** (about 35 MB) because nothing runs uv in that container. If we'd
   rather keep it for debugging, it's one `COPY --from=uv` line.
 - **apt runs in the final `bot` stage**, not the builder, so it runs in parallel with `bot-build`
@@ -236,8 +235,7 @@ steps:
 2. Same on this branch: `docker build --target bot .`, `docker build --target clip-worker .`, and
    `docker compose build`.
 3. Run both CI check commands against the new images. Also check the bot runs `alembic upgrade head`
-   (migrate service) and finds its assets, the worker starts and writes to `/models`, and
-   `docker compose run --rm bot uv run --no-sync --with "pymongo>=4.10" yks-import-mongo --help` works.
+   (migrate service) and finds its assets, and the worker starts and writes to `/models`.
 4. Compare image sizes (`docker images`) before and after. The worker should shrink by the uv binary.
 5. Report the timing table in the PR description.
 
