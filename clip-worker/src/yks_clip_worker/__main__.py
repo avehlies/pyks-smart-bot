@@ -29,6 +29,7 @@ async def run(settings: WorkerSettings) -> None:
     http = httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=120.0), follow_redirects=True)
     transcriber = ProcessTranscriber.whisper(
         settings.whisper_model,
+        model_path=settings.whisper_model_path,
         device=settings.whisper_device,
         compute_type=settings.whisper_compute_type,
         beam_size=settings.whisper_beam_size,

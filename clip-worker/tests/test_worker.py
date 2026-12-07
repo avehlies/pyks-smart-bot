@@ -19,7 +19,7 @@ from yks_clip_worker.discord_api import DiscordAPI
 from yks_clip_worker.health import check
 from yks_clip_worker.media import link_expires_at, link_is_fresh
 from yks_clip_worker.queue import ClipQueue
-from yks_clip_worker.transcriber import WhisperTranscriber
+from yks_clip_worker.transcriber import WhisperTranscriber, release_free_memory
 from yks_clip_worker.worker import Worker
 
 CHANNEL = 111
@@ -609,9 +609,39 @@ def test_whisper_transcriber_joins_segments(
         sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel)
     )
     monkeypatch.setattr("yks_clip_worker.transcriber.has_audio", lambda path: True)
+    trims: list[int] = []
+    monkeypatch.setattr("yks_clip_worker.transcriber.release_free_memory", lambda: trims.append(1))
     transcriber = WhisperTranscriber("tiny.en", compute_type="int8", cpu_threads=2)
     assert transcriber.transcribe(tmp_path / "x.mp4") == "Oh no, they did another."
     assert calls["init"] == ("tiny.en", "cpu", "int8", 2)
     assert calls["kwargs"]["language"] == "en"
     assert calls["kwargs"]["vad_filter"] is True
+    assert len(trims) == 2  # after loading the model, and after the clip
     transcriber.transcribe(tmp_path / "y.mp4")  # model is loaded once
+    assert len(trims) == 3
+
+
+def test_whisper_transcriber_loads_from_model_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    loaded: list[str] = []
+
+    class FakeModel:
+        def __init__(self, name: str, **kwargs: object) -> None:
+            loaded.append(name)
+
+        def transcribe(self, path: str, **kwargs: object):
+            assert kwargs["language"] == "en"  # still from the model's name, not the path
+            return iter(()), None
+
+    monkeypatch.setitem(
+        sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel)
+    )
+    monkeypatch.setattr("yks_clip_worker.transcriber.has_audio", lambda path: True)
+    transcriber = WhisperTranscriber("medium.en", model_path="/models/converted/medium.en-int8")
+    assert transcriber.transcribe(tmp_path / "x.mp4") == ""
+    assert loaded == ["/models/converted/medium.en-int8"]
+
+
+def test_release_free_memory_is_safe_to_call() -> None:
+    release_free_memory()  # glibc: trims the heap; elsewhere: does nothing

@@ -21,6 +21,25 @@ Deleting the model inside the long-running process wouldn't reliably return memo
 
 Set `WHISPER_IDLE_UNLOAD_SECONDS=0` to keep the model loaded all the time (faster first transcription, constant memory use).
 
+While it runs, the child calls glibc's `malloc_trim` after loading the model and after each clip, so memory it has freed goes back to the OS rather than staying reserved.
+
+### A pre-converted int8 model
+
+faster-whisper's models are stored in float16 and converted to int8 when they load, which costs time and leaves memory behind. Docker's memory figure also counts the model file in the page cache. For larger models, convert the model to int8 once and load that copy:
+
+```sh
+clip-worker/scripts/convert-model.sh medium.en            # or: ... medium.en <your-volume>
+```
+
+This runs a throwaway container (it needs transformers and torch, which the worker image doesn't have) and writes `/models/converted/medium.en-int8` into the models volume. Then set:
+
+```sh
+WHISPER_MODEL=medium.en                                  # unchanged: transcripts are recorded under this name
+WHISPER_MODEL_PATH=/models/converted/medium.en-int8
+```
+
+Keep `WHISPER_MODEL` as it was. It's the name each transcript is recorded under, so changing it would queue every clip for re-transcription. The int8 copy is the same model, quantized ahead of time instead of on load.
+
 ## Configuration
 
 | Variable | Default | |
@@ -28,6 +47,7 @@ Set `WHISPER_IDLE_UNLOAD_SECONDS=0` to keep the model loaded all the time (faste
 | `DATABASE_URL` | `postgresql://yks:yks@localhost:5432/yks` | Same database as the bot. `postgresql+asyncpg://` URLs are accepted. |
 | `AUTH_TOKEN` | (required) | The bot's token, used read-only to refresh attachment URLs. |
 | `WHISPER_MODEL` | `tiny.en` | Any faster-whisper model (`base.en`, `small.en`, `large-v3`, …). Downloaded on first use into `HF_HOME` (`/models` in Docker). |
+| `WHISPER_MODEL_PATH` | (empty) | Load the model from this directory instead, e.g. a pre-converted int8 copy (see [Memory](#a-pre-converted-int8-model)). `WHISPER_MODEL` must still name the same model. |
 | `WHISPER_DEVICE` | `cpu` | `cuda` for a GPU. |
 | `WHISPER_COMPUTE_TYPE` | `int8` | `float16` on a GPU. |
 | `WHISPER_BEAM_SIZE` | `3` | Lower is faster on a CPU (`1` is greedy decoding), higher is slightly more accurate (`5` is faster-whisper's usual default). |
