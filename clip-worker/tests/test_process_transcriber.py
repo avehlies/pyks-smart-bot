@@ -136,6 +136,7 @@ async def test_whisper_factory_builds_the_spec() -> None:
     assert transcriber._spec.factory == "yks_clip_worker.transcriber:WhisperTranscriber"
     assert dict(transcriber._spec.kwargs) == {
         "model": "base.en",
+        "model_path": "",
         "device": "cpu",
         "compute_type": "int8",
         "beam_size": 3,

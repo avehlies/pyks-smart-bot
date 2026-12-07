@@ -8,6 +8,8 @@ process isn't reliable for that: the allocator tends to keep freed memory for re
 from __future__ import annotations
 
 import asyncio
+import ctypes
+import functools
 import importlib
 import logging
 import multiprocessing
@@ -48,20 +50,45 @@ def has_audio(path: Path) -> bool:
         return len(container.streams.audio) > 0
 
 
+@functools.cache
+def _malloc_trim() -> Callable[[int], int] | None:
+    try:
+        return ctypes.CDLL("libc.so.6").malloc_trim  # type: ignore[no-any-return]
+    except (OSError, AttributeError):  # not glibc (macOS, musl): nothing to call
+        return None
+
+
+def release_free_memory() -> None:
+    """Hand the heap's free memory back to the operating system (glibc only; no-op elsewhere).
+
+    glibc keeps freed memory for reuse instead of returning it. Loading a model leaves a lot of it
+    behind (faster-whisper's models are stored as float16 and converted to int8 on load: about
+    0.7 GB for medium.en), and so does each transcription, so the child calls this after both.
+    """
+    if (trim := _malloc_trim()) is not None:
+        trim(0)
+
+
 class WhisperTranscriber:
     """Blocking faster-whisper wrapper. Loads the model on first use (the first run downloads it
-    into the Hugging Face cache). Used inside the child process."""
+    into the Hugging Face cache). Used inside the child process.
+
+    `model_path`, if set, is a local model directory to load instead (e.g. one pre-converted to
+    int8); `model` still names it, and decides whether the model is English-only.
+    """
 
     def __init__(
         self,
         model: str,
         *,
+        model_path: str = "",
         device: str = "cpu",
         compute_type: str = "int8",
         beam_size: int = 5,
         cpu_threads: int = 0,
     ) -> None:
         self._name = model
+        self._path = model_path
         self._device = device
         self._compute_type = compute_type
         self._beam_size = beam_size
@@ -76,14 +103,16 @@ class WhisperTranscriber:
 
                 started = time.monotonic()
                 self._model = WhisperModel(
-                    self._name,
+                    self._path or self._name,
                     device=self._device,
                     compute_type=self._compute_type,
                     cpu_threads=self._cpu_threads,
                 )
+                release_free_memory()
                 log.info(
-                    "Loaded Whisper model %s (%s, %s, %s CPU threads) in %.1fs",
+                    "Loaded Whisper model %s%s (%s, %s, %s CPU threads) in %.1fs",
                     self._name,
+                    f" from {self._path}" if self._path else "",
                     self._device,
                     self._compute_type,
                     self._cpu_threads or "default",
@@ -98,14 +127,17 @@ class WhisperTranscriber:
             return ""
         model = self._load()
         language = "en" if self._name.endswith(".en") else None
-        segments, _info = model.transcribe(
-            str(path),
-            beam_size=self._beam_size,
-            language=language,
-            vad_filter=True,  # skip silence and music beds
-        )
-        # `segments` is lazy: iterating it is what actually runs the model.
-        return " ".join(segment.text.strip() for segment in segments).strip()
+        try:
+            segments, _info = model.transcribe(
+                str(path),
+                beam_size=self._beam_size,
+                language=language,
+                vad_filter=True,  # skip silence and music beds
+            )
+            # `segments` is lazy: iterating it is what actually runs the model.
+            return " ".join(segment.text.strip() for segment in segments).strip()
+        finally:
+            release_free_memory()
 
 
 # --- the child process ------------------------------------------------------------------------
@@ -164,6 +196,7 @@ class ProcessTranscriber:
         cls,
         model: str,
         *,
+        model_path: str = "",
         device: str,
         compute_type: str,
         beam_size: int,
@@ -173,6 +206,7 @@ class ProcessTranscriber:
     ) -> ProcessTranscriber:
         kwargs = {
             "model": model,
+            "model_path": model_path,
             "device": device,
             "compute_type": compute_type,
             "beam_size": beam_size,
