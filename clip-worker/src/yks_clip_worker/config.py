@@ -28,6 +28,9 @@ class WorkerSettings(BaseSettings):
     # pre-converted to int8 by clip-worker/scripts/convert-model.sh (less memory). WHISPER_MODEL
     # must still name the same model: it's what each transcript is recorded as.
     whisper_model_path: str = ""
+    # The clips' language code, e.g. "en". Empty: English for `.en` models, otherwise Whisper
+    # detects it per clip. Set it for English-only models without the suffix (distil-large-v3).
+    whisper_language: str = ""
     whisper_device: str = "cpu"  # or "cuda"
     whisper_compute_type: str = "int8"  # fast on CPU; "float16" on GPU
     # A middle ground: faster than faster-whisper's usual 5 on a CPU, a little more accurate than

@@ -74,7 +74,8 @@ class WhisperTranscriber:
     into the Hugging Face cache). Used inside the child process.
 
     `model_path`, if set, is a local model directory to load instead (e.g. one pre-converted to
-    int8); `model` still names it, and decides whether the model is English-only.
+    int8); `model` still names it. `language` is the clips' language code ("en"); empty means
+    English for `.en` models and detecting it per clip otherwise.
     """
 
     def __init__(
@@ -86,8 +87,10 @@ class WhisperTranscriber:
         compute_type: str = "int8",
         beam_size: int = 5,
         cpu_threads: int = 0,
+        language: str = "",
     ) -> None:
         self._name = model
+        self._language = language or ("en" if model.endswith(".en") else None)
         self._path = model_path
         self._device = device
         self._compute_type = compute_type
@@ -126,12 +129,11 @@ class WhisperTranscriber:
             log.info("%s has no audio track; nothing to transcribe.", path.name)
             return ""
         model = self._load()
-        language = "en" if self._name.endswith(".en") else None
         try:
             segments, _info = model.transcribe(
                 str(path),
                 beam_size=self._beam_size,
-                language=language,
+                language=self._language,
                 vad_filter=True,  # skip silence and music beds
             )
             # `segments` is lazy: iterating it is what actually runs the model.
@@ -203,6 +205,7 @@ class ProcessTranscriber:
         idle_seconds: float,
         timeout_seconds: float = 0.0,
         cpu_threads: int = 0,
+        language: str = "",
     ) -> ProcessTranscriber:
         kwargs = {
             "model": model,
@@ -211,6 +214,7 @@ class ProcessTranscriber:
             "compute_type": compute_type,
             "beam_size": beam_size,
             "cpu_threads": cpu_threads,
+            "language": language,
         }
         return cls(
             BackendSpec(kwargs=tuple(kwargs.items())),

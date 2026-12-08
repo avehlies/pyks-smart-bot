@@ -34,6 +34,7 @@ async def run(settings: WorkerSettings) -> None:
         compute_type=settings.whisper_compute_type,
         beam_size=settings.whisper_beam_size,
         cpu_threads=settings.whisper_cpu_threads,
+        language=settings.whisper_language,
         idle_seconds=settings.whisper_idle_unload_seconds,
         timeout_seconds=settings.transcribe_timeout_seconds,
     )
