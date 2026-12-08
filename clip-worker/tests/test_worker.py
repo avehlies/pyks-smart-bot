@@ -643,5 +643,39 @@ def test_whisper_transcriber_loads_from_model_path(
     assert loaded == ["/models/converted/medium.en-int8"]
 
 
+@pytest.mark.parametrize(
+    ("model", "language", "expected"),
+    [
+        ("medium.en", "", "en"),
+        ("distil-large-v3", "", None),
+        ("distil-large-v3", "en", "en"),
+        ("large-v3", "fr", "fr"),
+    ],
+)
+def test_whisper_transcriber_language(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    model: str,
+    language: str,
+    expected: str | None,
+) -> None:
+    seen: dict[str, object] = {}
+
+    class FakeModel:
+        def __init__(self, name: str, **kwargs: object) -> None:
+            pass
+
+        def transcribe(self, path: str, **kwargs: object):
+            seen.update(kwargs)
+            return iter(()), None
+
+    monkeypatch.setitem(
+        sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel)
+    )
+    monkeypatch.setattr("yks_clip_worker.transcriber.has_audio", lambda path: True)
+    WhisperTranscriber(model, language=language).transcribe(tmp_path / "x.mp4")
+    assert seen["language"] == expected
+
+
 def test_release_free_memory_is_safe_to_call() -> None:
     release_free_memory()  # glibc: trims the heap; elsewhere: does nothing

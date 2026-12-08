@@ -141,5 +141,6 @@ async def test_whisper_factory_builds_the_spec() -> None:
         "compute_type": "int8",
         "beam_size": 3,
         "cpu_threads": 2,
+        "language": "",
     }
     assert not transcriber.loaded  # nothing starts until the first clip

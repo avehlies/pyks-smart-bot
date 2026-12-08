@@ -48,6 +48,7 @@ Keep `WHISPER_MODEL` as it was. It's the name each transcript is recorded under,
 | `AUTH_TOKEN` | (required) | The bot's token, used read-only to refresh attachment URLs. |
 | `WHISPER_MODEL` | `tiny.en` | Any faster-whisper model (`base.en`, `small.en`, `large-v3`, …). Downloaded on first use into `HF_HOME` (`/models` in Docker). |
 | `WHISPER_MODEL_PATH` | (empty) | Load the model from this directory instead, e.g. a pre-converted int8 copy (see [Memory](#a-pre-converted-int8-model)). `WHISPER_MODEL` must still name the same model. |
+| `WHISPER_LANGUAGE` | (empty) | The clips' language code, e.g. `en`. Empty means English for `.en` models and per-clip detection otherwise. Set `en` for English-only models without the suffix, such as `distil-large-v3`. |
 | `WHISPER_DEVICE` | `cpu` | `cuda` for a GPU. |
 | `WHISPER_COMPUTE_TYPE` | `int8` | `float16` on a GPU. |
 | `WHISPER_BEAM_SIZE` | `3` | Lower is faster on a CPU (`1` is greedy decoding), higher is slightly more accurate (`5` is faster-whisper's usual default). |
