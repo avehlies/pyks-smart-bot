@@ -39,13 +39,10 @@ def latest_bonus_episode(bonus: Feed, main: Feed | None) -> Episode | None:
     return next((ep for ep in bonus.episodes if normalize_title(ep.title) not in main_titles), None)
 
 
-def main_latest_embed(main: Feed) -> discord.Embed | None:
-    episode = main.latest
-    if episode is None:
-        return None
+def main_episode_embed(feed_title: str, episode: Episode) -> discord.Embed:
     links = [f"[ART19]({episode.audio_url})"] if episode.audio_url else []
     links += [f"[Overcast]({OVERCAST_LINK})", f"[Apple]({APPLE_LINK})"]
-    embed = discord.Embed(color=MAIN_COLOR, title=main.title or None)
+    embed = discord.Embed(color=MAIN_COLOR, title=feed_title or None)
     embed.set_thumbnail(url=MAIN_ART)
     embed.add_field(
         name=truncate(episode.title, FIELD_NAME_LIMIT), value="\n".join(links), inline=False
@@ -53,15 +50,22 @@ def main_latest_embed(main: Feed) -> discord.Embed | None:
     return embed
 
 
-def bonus_latest_embed(bonus: Feed, main: Feed | None) -> discord.Embed | None:
-    episode = latest_bonus_episode(bonus, main)
-    if episode is None:
-        return None
-    embed = discord.Embed(color=BONUS_COLOR, title=bonus.title or None)
+def bonus_episode_embed(feed_title: str, episode: Episode) -> discord.Embed:
+    embed = discord.Embed(color=BONUS_COLOR, title=feed_title or None)
     embed.set_thumbnail(url=BONUS_ART)
     value = f"[Patreon]({episode.link})" if episode.link else "Patreon"
     embed.add_field(name=truncate(episode.title, FIELD_NAME_LIMIT), value=value, inline=False)
     return embed
+
+
+def main_latest_embed(main: Feed) -> discord.Embed | None:
+    episode = main.latest
+    return None if episode is None else main_episode_embed(main.title, episode)
+
+
+def bonus_latest_embed(bonus: Feed, main: Feed | None) -> discord.Embed | None:
+    episode = latest_bonus_episode(bonus, main)
+    return None if episode is None else bonus_episode_embed(bonus.title, episode)
 
 
 @dataclass(frozen=True)

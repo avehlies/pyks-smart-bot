@@ -11,12 +11,14 @@ import asyncio
 import calendar
 import gzip
 import html
+import http.client
 import logging
 import re
 import time
 import unicodedata
 import urllib.error
 import urllib.request
+import zlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -52,6 +54,14 @@ class Episode:
     summary: str
     image_url: str | None
     duration: str | None
+    # The feed entry's `id`/`guid`. Absent in some feeds (Patreon's), and can change when the
+    # show moves podcast hosts, so see `key` and the title check in the watcher.
+    guid: str | None = None
+
+    @property
+    def key(self) -> str:
+        """What identifies the episode in the announcements tables: guid, else link, else title."""
+        return self.guid or self.link or normalize_title(self.title)
 
     @property
     def number(self) -> int | None:
@@ -114,6 +124,7 @@ def _episode(entry: feedparser.FeedParserDict) -> Episode:
         summary=_plain_text(description),
         image_url=image.get("href") if isinstance(image, dict) else None,
         duration=entry.get("itunes_duration"),
+        guid=entry.get("id") or None,
     )
 
 
@@ -170,7 +181,9 @@ async def fetch_url(url: str, previous: Fetched | None = None) -> Fetched:
     """
     try:
         return await asyncio.to_thread(_download, url, previous)
-    except (OSError, ValueError, EOFError) as exc:  # URLError, HTTPError, timeouts, bad gzip
+    except (OSError, ValueError, EOFError, http.client.HTTPException, zlib.error) as exc:
+        # URLError, HTTPError, timeouts, bad gzip, and a body cut short (IncompleteRead) or a
+        # garbled response (BadStatusLine), which aren't OSErrors.
         raise FeedError(f"Could not fetch feed: {exc}") from exc
 
 

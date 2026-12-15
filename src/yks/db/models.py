@@ -195,7 +195,6 @@ class Clip(Base):
         Computed("to_tsvector('english', coalesce(transcription, ''))", persisted=True),
     )
 
-    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _now_column()
 
 
@@ -223,3 +222,31 @@ class YouTubeShort(Base):
     @property
     def url(self) -> str:
         return f"https://www.youtube.com/shorts/{self.video_id}"
+
+
+class SeenEpisode(Base):
+    """Every episode the watcher has looked at, per feed ("main" / "bonus"), so it announces each
+    one once however the feed is reordered or edited. `title` is normalized."""
+
+    __tablename__ = "seen_episodes"
+
+    feed: Mapped[str] = mapped_column(String(16), primary_key=True)
+    episode_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    first_seen_at: Mapped[datetime] = _now_column()
+
+
+class EpisodeAnnouncement(Base):
+    """An episode waiting to be (or already) announced in one guild's RSS channel.
+
+    Posted at most once: `claimed_at` is set before posting (see yks.db.announcements).
+    """
+
+    __tablename__ = "episode_announcements"
+
+    feed: Mapped[str] = mapped_column(String(16), primary_key=True)
+    episode_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    created_at: Mapped[datetime] = _now_column()
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    message_id: Mapped[int | None] = mapped_column(BigInteger)

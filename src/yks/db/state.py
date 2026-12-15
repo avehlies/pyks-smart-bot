@@ -1,4 +1,4 @@
-"""Global key/value state (latest episode titles and number)."""
+"""Global key/value state (latest episode number, and the legacy latest titles)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from yks.db.models import BotState
 
+# The two title keys are no longer written: they are only read, once per feed, to seed
+# `seen_episodes` when upgrading from the title-comparing watcher (see yks.bot.cogs.feeds).
 LATEST_MAIN_TITLE = "latest_main_title"
 LATEST_BONUS_TITLE = "latest_bonus_title"
 LATEST_EPISODE_NUMBER = "latest_episode_number"
