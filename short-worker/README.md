@@ -1,6 +1,6 @@
 # YKS short worker
 
-A sidecar to the YKS Smart Bot that watches the show's YouTube Shorts ([@YourKickstarterSucks/shorts](https://www.youtube.com/@YourKickstarterSucks/shorts)), and records them in the `youtube_shorts` table. The bot posts each new one in `#yks-shit`, and its `!short` command picks a random one from the table. It's a separate application with its own process and Docker image (the `pyks_short_worker` service): the bot never talks to YouTube, and the worker never talks to Discord. It imports no bot code; the two share only the database.
+A sidecar to the YKS Smart Bot that watches the show's YouTube Shorts ([@YourKickstarterSucks/shorts](https://www.youtube.com/@YourKickstarterSucks/shorts)), and records them in the `youtube_shorts` table. The bot posts each new one in `#yks-shit`, and its `!short` command picks a random one from the table. It's a separate application with its own process and Docker image (the `pyks_short_worker` service): the bot never talks to YouTube, and the worker never talks to Discord. It imports no bot code; the two share only the database. (Settings, heartbeat and healthcheck code that it shares with the clip worker is in [worker-common](../worker-common/README.md).)
 
 ## How it works
 

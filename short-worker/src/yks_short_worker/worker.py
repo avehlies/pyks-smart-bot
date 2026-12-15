@@ -7,10 +7,10 @@ Discord.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 from datetime import timedelta
-from pathlib import Path
+
+from yks_worker_common.heartbeat import heartbeat
 
 from yks_short_worker.config import WorkerSettings
 from yks_short_worker.store import Recorded, ShortStore
@@ -46,43 +46,18 @@ class Worker:
             self.settings.youtube_handle,
             self.settings.scan_interval_minutes,
         )
-        heartbeat = asyncio.create_task(self._heartbeat())
-        try:
+        async with heartbeat(self.settings, self.healthy):
             while True:
                 try:
                     await self.scan_once()
                 except Exception:  # the database had a hiccup: try again next time
                     log.exception("Scan failed")
                 await asyncio.sleep(self.settings.scan_interval_minutes * 60)
-        finally:
-            heartbeat.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await heartbeat
-            self._remove_heartbeat()  # a stopped worker isn't healthy
 
-    async def beat(self) -> bool:
-        """Touch the heartbeat file if the database answers."""
+    async def healthy(self) -> bool:
+        """Does the database answer? YouTube being down doesn't count against the worker."""
         try:
-            ok = await self.store.ping()
+            return await self.store.ping()
         except Exception as exc:
             log.warning("Heartbeat: database check failed: %s", exc)
             return False
-        if ok:
-            try:
-                await asyncio.to_thread(Path(self.settings.heartbeat_file).touch)
-            except OSError as exc:  # can't write the file: say so, and let the check fail
-                log.warning("Could not write the heartbeat file: %s", exc)
-                return False
-        return ok
-
-    def _remove_heartbeat(self) -> None:
-        with contextlib.suppress(OSError):
-            Path(self.settings.heartbeat_file).unlink(missing_ok=True)
-
-    async def _heartbeat(self) -> None:
-        while True:
-            try:
-                await self.beat()
-            except Exception:  # the loop must outlive any one failure
-                log.exception("Heartbeat failed")
-            await asyncio.sleep(self.settings.heartbeat_interval_seconds)

@@ -15,10 +15,11 @@ import asyncpg
 import pytest
 from fake_youtube import FakeYouTube
 from yks_short_worker.config import WorkerSettings
-from yks_short_worker.health import check, effective_max_age
 from yks_short_worker.store import ShortStore
 from yks_short_worker.worker import Worker
 from yks_short_worker.youtube import YouTube
+from yks_worker_common.health import check
+from yks_worker_common.heartbeat import beat
 
 ALL_IDS = {"YWVekO4yGJg", "jZSPxfsgpvs", "yR_-8G1B3R4", "7e_fPLc8cLM"}
 
@@ -151,33 +152,21 @@ async def test_later_scan_fills_in_dates(
 async def test_heartbeat(worker: Worker, tmp_path: Path) -> None:
     path = tmp_path / "heartbeat"
     assert check(path, 300) is not None
-    assert await worker.beat()
+    assert await beat(path, worker.healthy)
     assert check(path, 300) is None
     assert "ago" in (check(path, 300, now=time.time() + 600) or "")
 
 
-async def test_heartbeat_survives_an_unwritable_file(
+async def test_heartbeat_waits_for_the_database(
     worker: Worker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    worker.settings = worker.settings.model_copy(
-        update={"heartbeat_file": str(tmp_path / "missing-dir" / "heartbeat")}
-    )
-    assert await worker.beat() is False  # logged, not raised
+    async def down() -> bool:
+        raise ConnectionRefusedError("database is down")
 
-    calls = 0
-
-    async def flaky() -> bool:
-        nonlocal calls
-        calls += 1
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(worker, "beat", flaky)
-    worker.settings = worker.settings.model_copy(update={"heartbeat_interval_seconds": 0.01})
-    task = asyncio.create_task(worker._heartbeat())
-    await asyncio.sleep(0.2)
-    assert not task.done()  # still looping after repeated failures
-    assert calls > 1
-    task.cancel()
+    monkeypatch.setattr(worker.store, "ping", down)
+    path = tmp_path / "heartbeat"
+    assert await beat(path, worker.healthy) is False
+    assert not path.exists()
 
 
 async def test_run_removes_the_heartbeat_on_exit(worker: Worker, tmp_path: Path) -> None:
@@ -192,8 +181,3 @@ async def test_run_removes_the_heartbeat_on_exit(worker: Worker, tmp_path: Path)
     with pytest.raises(asyncio.CancelledError):
         await task
     assert not path.exists()
-
-
-def test_health_limit_is_at_least_two_beats() -> None:
-    assert effective_max_age(120, 60) == 130  # the clip worker's limit with this one's interval
-    assert effective_max_age(300, 60) == 300

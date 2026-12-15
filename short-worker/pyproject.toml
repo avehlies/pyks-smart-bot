@@ -7,6 +7,7 @@ license = "MIT"
 requires-python = ">=3.12"
 # Deliberately independent of the bot package: it only shares the database (`youtube_shorts`).
 dependencies = [
+    "yks-worker-common",
     "asyncpg>=0.30",
     "httpx>=0.28",
     "pydantic-settings>=2.16",
@@ -15,6 +16,9 @@ dependencies = [
 [project.scripts]
 yks-short-worker = "yks_short_worker.__main__:main"
 yks-short-worker-health = "yks_short_worker.health:main"
+
+[tool.uv.sources]
+yks-worker-common = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

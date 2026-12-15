@@ -1,0 +1,38 @@
+"""The Docker healthcheck: exits 0 if the worker's heartbeat file is recent."""
+
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+from yks_worker_common.config import BaseWorkerSettings
+
+
+def check(path: Path, max_age: float, *, now: float | None = None) -> str | None:
+    """None if the heartbeat is fresh, otherwise why not."""
+    try:
+        modified = path.stat().st_mtime
+    except FileNotFoundError:
+        return f"no heartbeat file at {path}"
+    age = (time.time() if now is None else now) - modified
+    if age > max_age:
+        return f"last heartbeat {age:.0f}s ago (limit {max_age:.0f}s)"
+    return None
+
+
+def effective_max_age(max_age: float, interval: float) -> float:
+    """Never less than two beats plus a margin. Both workers read the same HEARTBEAT_* names from
+    one .env but beat at different intervals, so a limit that suits one would flap the other."""
+    return max(max_age, 2 * interval + 10)
+
+
+def main(settings: BaseWorkerSettings) -> None:
+    max_age = effective_max_age(
+        settings.heartbeat_max_age_seconds, settings.heartbeat_interval_seconds
+    )
+    problem = check(Path(settings.heartbeat_file), max_age)
+    if problem:
+        print(f"unhealthy: {problem}", file=sys.stderr)
+        sys.exit(1)
+    print("ok")

@@ -32,7 +32,7 @@ uv run alembic upgrade head
 uv run yks-bot
 ```
 
-The repository is a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/): the bot is the root package (`src/yks`), the clip worker is `clip-worker/` (`yks_clip_worker`) and the short worker is `short-worker/` (`yks_short_worker`). They share one `uv.lock` but are installed into separate images, and the workers never import bot code.
+The repository is a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/): the bot is the root package (`src/yks`), the clip worker is `clip-worker/` (`yks_clip_worker`), the short worker is `short-worker/` (`yks_short_worker`), and the code the two workers share (settings, heartbeat, healthcheck) is `worker-common/` (`yks_worker_common`). They share one `uv.lock` but are installed into separate images, and the workers never import bot code.
 
 In the Discord Developer Portal, the bot needs the **Server Members** and **Message Content** privileged intents enabled.
 
@@ -90,6 +90,7 @@ assets/                 images the bot posts, plus the bundled DejaVu Sans font
 config/                 simple_commands.yaml: the fixed-response commands
 clip-worker/            the transcription sidecar (own package and tests)
 short-worker/           the YouTube Shorts sidecar (own package and tests)
+worker-common/          code both sidecars share: settings, heartbeat, healthcheck (own package and tests)
 migrations/             Alembic migrations
 tests/                  data/ holds sample RSS feeds used by the tests
 ```

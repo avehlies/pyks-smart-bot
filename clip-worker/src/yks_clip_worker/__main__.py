@@ -5,11 +5,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import functools
-import logging
-import signal
 
 import asyncpg
 import httpx
+from yks_worker_common.runtime import run_until_stopped, setup_logging
 
 from yks_clip_worker.config import WorkerSettings, get_settings
 from yks_clip_worker.discord_api import DiscordAPI
@@ -17,8 +16,6 @@ from yks_clip_worker.media import remove_stale_temp_dirs
 from yks_clip_worker.queue import ClipQueue
 from yks_clip_worker.transcriber import ProcessTranscriber
 from yks_clip_worker.worker import Worker
-
-log = logging.getLogger("yks_clip_worker")
 
 
 async def run(settings: WorkerSettings) -> None:
@@ -49,15 +46,8 @@ async def run(settings: WorkerSettings) -> None:
         transcriber=transcriber,
         settings=settings,
     )
-    task = asyncio.create_task(worker.run(connect))
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        with contextlib.suppress(NotImplementedError):  # not available on Windows
-            loop.add_signal_handler(sig, task.cancel)
     try:
-        await task
-    except asyncio.CancelledError:
-        log.info("Shutting down.")
+        await run_until_stopped(worker.run(connect))
     finally:
         await transcriber.aclose()
         await http.aclose()
@@ -67,12 +57,7 @@ async def run(settings: WorkerSettings) -> None:
 
 def main() -> None:
     settings = get_settings()
-    logging.basicConfig(
-        level=settings.log_level.upper(),
-        format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    setup_logging(settings.log_level)
     if not settings.auth_token:
         raise SystemExit("AUTH_TOKEN is not set (needed to refresh Discord attachment URLs).")
     with contextlib.suppress(KeyboardInterrupt):

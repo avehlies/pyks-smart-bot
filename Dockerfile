@@ -5,7 +5,7 @@
 #   docker build --target short-worker .
 # They share the base, uv and uv's download cache, but each venv holds only its own package and
 # dependencies: the bot image has no worker code or faster-whisper, the workers have no bot code or
-# discord.py.
+# discord.py. The workers share worker-common (installed in both, not in the bot image).
 #
 # Each image syncs its venv in place. Building the venvs in a shared builder stage and copying them
 # into the final stages was measured slower: every lockfile change re-copies a ~500 MB venv.
@@ -32,9 +32,11 @@ RUN useradd --create-home --uid 1000 worker && mkdir -p /models && chown worker 
 COPY pyproject.toml uv.lock README.md ./
 COPY clip-worker/pyproject.toml clip-worker/README.md clip-worker/
 COPY short-worker/pyproject.toml short-worker/README.md short-worker/
+COPY worker-common/pyproject.toml worker-common/README.md worker-common/
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --package yks-clip-worker --no-install-workspace
+COPY worker-common/src worker-common/src
 COPY clip-worker/src clip-worker/src
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
@@ -53,9 +55,11 @@ RUN useradd --create-home --uid 1000 worker
 COPY pyproject.toml uv.lock README.md ./
 COPY clip-worker/pyproject.toml clip-worker/README.md clip-worker/
 COPY short-worker/pyproject.toml short-worker/README.md short-worker/
+COPY worker-common/pyproject.toml worker-common/README.md worker-common/
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --package yks-short-worker --no-install-workspace
+COPY worker-common/src worker-common/src
 COPY short-worker/src short-worker/src
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
@@ -80,6 +84,7 @@ RUN useradd --create-home --uid 1000 yks
 COPY pyproject.toml uv.lock README.md ./
 COPY clip-worker/pyproject.toml clip-worker/README.md clip-worker/
 COPY short-worker/pyproject.toml short-worker/README.md short-worker/
+COPY worker-common/pyproject.toml worker-common/README.md worker-common/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --package pyks-smart-bot --no-install-workspace
 COPY alembic.ini ./

@@ -11,6 +11,7 @@ members = [
     "pyks-smart-bot",
     "yks-clip-worker",
     "yks-short-worker",
+    "yks-worker-common",
 ]
 
 [[package]]
@@ -2163,6 +2164,7 @@ dependencies = [
     { name = "faster-whisper" },
     { name = "httpx" },
     { name = "pydantic-settings" },
+    { name = "yks-worker-common" },
 ]
 
 [package.metadata]
@@ -2172,6 +2174,7 @@ requires-dist = [
     { name = "faster-whisper", specifier = ">=1.2" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "pydantic-settings", specifier = ">=2.16" },
+    { name = "yks-worker-common", editable = "worker-common" },
 ]
 
 [[package]]
@@ -2182,11 +2185,28 @@ dependencies = [
     { name = "asyncpg" },
     { name = "httpx" },
     { name = "pydantic-settings" },
+    { name = "yks-worker-common" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "httpx", specifier = ">=0.28" },
+    { name = "pydantic-settings", specifier = ">=2.16" },
+    { name = "yks-worker-common", editable = "worker-common" },
+]
+
+[[package]]
+name = "yks-worker-common"
+version = "0.1.0"
+source = { editable = "worker-common" }
+dependencies = [
+    { name = "asyncpg" },
+    { name = "pydantic-settings" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "asyncpg", specifier = ">=0.30" },
     { name = "pydantic-settings", specifier = ">=2.16" },
 ]
