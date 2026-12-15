@@ -163,7 +163,8 @@ class Clip(Base):
     author_id: Mapped[int | None] = mapped_column(BigInteger)
     filename: Mapped[str] = mapped_column(Text, nullable=False)
     content_type: Mapped[str | None] = mapped_column(String(128))
-    # Last known (signed, expiring) CDN URL. Always refresh via the API before downloading.
+    # Last known (signed, expiring) CDN URL. The clip worker uses it as is while its signature is
+    # still valid, and otherwise (or if the CDN refuses it) refreshes it via the API first.
     url: Mapped[str] = mapped_column(Text, nullable=False)
     deleted: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
 

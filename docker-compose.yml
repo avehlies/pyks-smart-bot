@@ -1,3 +1,8 @@
+# The password goes in PGPASSWORD, not in the URL: characters like / # ? @ would break a URL.
+x-database: &database
+  DATABASE_URL: postgresql://yks@postgres:5432/yks
+  PGPASSWORD: ${POSTGRES_PASSWORD:-yks}
+
 x-app: &app
   # migrate and bot run the same image, built once.
   image: yks-bot:local
@@ -8,7 +13,7 @@ x-app: &app
     - path: .env
       required: false
   environment:
-    DATABASE_URL: postgresql+asyncpg://yks:${POSTGRES_PASSWORD:-yks}@postgres:5432/yks
+    <<: *database
 
 services:
   postgres:
@@ -40,7 +45,7 @@ services:
   bot:
     <<: *app
     environment:
-      DATABASE_URL: postgresql+asyncpg://yks:${POSTGRES_PASSWORD:-yks}@postgres:5432/yks
+      <<: *database
       # Inside the container the healthcheck server always listens on 3000; PORT only picks the host port.
       PORT: "3000"
     depends_on:
@@ -65,7 +70,7 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: postgresql://yks:${POSTGRES_PASSWORD:-yks}@postgres:5432/yks
+      <<: *database
     volumes:
       - whisper-models:/models
     depends_on:
@@ -84,7 +89,7 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: postgresql://yks:${POSTGRES_PASSWORD:-yks}@postgres:5432/yks
+      <<: *database
     depends_on:
       migrate:
         condition: service_completed_successfully

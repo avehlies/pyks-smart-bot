@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import os
+import pickle
+import signal
 import time
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 import pytest
-from yks_clip_worker.transcriber import BackendSpec, ProcessTranscriber, TranscribeTimeout
+from yks_clip_worker.transcriber import (
+    BackendSpec,
+    ModelUnavailable,
+    ProcessTranscriber,
+    TranscribeTimeout,
+)
 
 SPEC = BackendSpec(factory="fake_backend:BigModel", kwargs=(("label", "test"),))
 
@@ -144,3 +151,42 @@ async def test_whisper_factory_builds_the_spec() -> None:
         "language": "",
     }
     assert not transcriber.loaded  # nothing starts until the first clip
+
+
+def loads_badly(mode: str) -> BackendSpec:
+    return BackendSpec(factory="fake_backend:LoadsBadly", kwargs=(("mode", mode),))
+
+
+@pytest.mark.parametrize(
+    ("mode", "limit", "reason"),
+    [("error", 0.0, "no such model"), ("die", 0.0, "died"), ("hang", 1.0, "took over")],
+)
+async def test_a_model_that_wont_load_is_unavailable(mode: str, limit: float, reason: str) -> None:
+    transcriber = ProcessTranscriber(loads_badly(mode), idle_seconds=60, timeout_seconds=limit)
+    try:
+        started = time.monotonic()
+        with pytest.raises(ModelUnavailable, match=reason):
+            await transcriber.transcribe(Path("clip.mp4"))
+        assert time.monotonic() - started < 10
+        assert not transcriber.loaded  # the child was discarded; the next clip starts afresh
+    finally:
+        await transcriber.aclose()
+
+
+def test_model_unavailable_pickles() -> None:
+    error = pickle.loads(pickle.dumps(ModelUnavailable("Couldn't load the Whisper model")))
+    assert str(error) == "Couldn't load the Whisper model"
+
+
+async def test_an_idle_child_that_died_is_replaced_without_failing_the_clip() -> None:
+    transcriber = ProcessTranscriber(SPEC, idle_seconds=60)
+    try:
+        pid = child_pid(await transcriber.transcribe(Path("a.mp4")))
+        os.kill(pid, signal.SIGKILL)
+        pool = transcriber._pool
+        await wait_until(lambda: pool is not None and pool._broken)  # the pool noticed
+        text = await transcriber.transcribe(Path("b.mp4"))  # no BrokenProcessPool
+        assert text.startswith("test: b.mp4")
+        assert child_pid(text) != pid
+    finally:
+        await transcriber.aclose()

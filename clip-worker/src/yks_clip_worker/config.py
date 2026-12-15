@@ -43,8 +43,8 @@ class WorkerSettings(BaseSettings):
     # clips; the next clip starts it again. 0 keeps the model loaded all the time.
     whisper_idle_unload_seconds: float = 300.0
     # Kill the transcription process if one clip takes longer than this (a hung decoder would
-    # otherwise stall the queue for good); the clip counts as a failed attempt. It includes loading
-    # the model, and downloading it the first time. 0 waits forever.
+    # otherwise stall the queue for good); the clip counts as a failed attempt. Loading the
+    # model (and downloading it the first time) has the same limit, separately. 0 waits forever.
     transcribe_timeout_seconds: float = 1800.0
 
     # When no new clips are waiting, transcribe clips made with a different WHISPER_MODEL again,

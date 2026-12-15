@@ -32,6 +32,11 @@ class TranscribeTimeout(Exception):
     """The transcription took longer than allowed; its process was killed."""
 
 
+class ModelUnavailable(Exception):
+    """The model couldn't be loaded (it failed to download or load, ran out of memory, or took
+    too long). Every clip would fail the same way, so it's an outage, not the clip's fault."""
+
+
 class Transcriber(Protocol):
     async def transcribe(self, path: Path) -> str:
         """Return the transcript of an audio/video file ("" if there's no speech)."""
@@ -98,6 +103,10 @@ class WhisperTranscriber:
         self._cpu_threads = cpu_threads  # 0: faster-whisper's default (4)
         self._model: WhisperModel | None = None
         self._lock = threading.Lock()
+
+    def load(self) -> None:
+        """Load the model now (a no-op if it's loaded), so a failure shows up before any clip."""
+        self._load()
 
     def _load(self) -> WhisperModel:
         with self._lock:
@@ -167,6 +176,14 @@ def _child_init(spec: BackendSpec, log_level: int) -> None:
     _CHILD_BACKEND = factory(**dict(spec.kwargs))
 
 
+def _child_load() -> None:
+    """Load the model, if the backend has a separate step for it."""
+    assert _CHILD_BACKEND is not None, "child process was not initialised"
+    load = getattr(_CHILD_BACKEND, "load", None)
+    if load is not None:
+        load()
+
+
 def _child_transcribe(path: str) -> str:
     assert _CHILD_BACKEND is not None, "child process was not initialised"
     return _CHILD_BACKEND.transcribe(Path(path))
@@ -178,7 +195,10 @@ class ProcessTranscriber:
     * The first clip starts the child (a few seconds: process start + model load).
     * After `idle_seconds` with no clips, the child exits and all of its memory is freed.
       `idle_seconds <= 0` keeps it running for good.
-    * If the child crashes, the clip fails (and is retried later); the next clip starts a new child.
+    * The model is loaded right after the child starts, as a step of its own. If that fails
+      (or the child dies, or it takes over `timeout_seconds`), ModelUnavailable is raised.
+    * If the child crashes while transcribing, the clip fails (and is retried later); the next
+      clip starts a new child. A child that died while idle is replaced without failing a clip.
     * A clip that takes longer than `timeout_seconds` (a hung decoder, say) has its child killed
       and raises TranscribeTimeout. `timeout_seconds <= 0` waits forever.
     """
@@ -236,16 +256,57 @@ class ProcessTranscriber:
             initargs=(self._spec, logging.getLogger().getEffectiveLevel()),
         )
 
+    async def _start_loaded(self) -> ProcessPoolExecutor:
+        """Start a child and load the model in it, as a step of its own: a model that can't load
+        raises ModelUnavailable (and the child is discarded), not a failure of the clip."""
+        pool = self._pool = self._start()
+        try:
+            future = asyncio.get_running_loop().run_in_executor(pool, _child_load)
+            await asyncio.wait_for(future, self._timeout)
+        except asyncio.CancelledError:
+            self._discard(pool)
+            raise
+        except Exception as exc:  # includes a timeout, and the child dying (out of memory)
+            if self._pool is pool:
+                self._pool = None
+            await self._kill(pool)
+            if isinstance(exc, BrokenProcessPool):
+                reason = "the transcription process died while loading it (out of memory?)"
+            elif isinstance(exc, TimeoutError):
+                reason = f"loading took over {self._timeout:.0f}s"
+            else:
+                reason = f"{type(exc).__name__}: {exc}"
+            raise ModelUnavailable(f"Couldn't load the Whisper model: {reason}") from exc
+        return pool
+
+    def _discard(self, pool: ProcessPoolExecutor) -> None:
+        """Drop a child without waiting for it."""
+        if self._pool is pool:
+            self._pool = None
+        for process in list(getattr(pool, "_processes", {}).values()):
+            process.terminate()
+        pool.shutdown(wait=False, cancel_futures=True)
+
     async def transcribe(self, path: Path) -> str:
         if self._idle_timer is not None:
             self._idle_timer.cancel()
             self._idle_timer = None
-        if self._pool is None:
-            self._pool = self._start()
-        pool = self._pool
         self._busy += 1
+        pool = self._pool
         try:
-            future = asyncio.get_running_loop().run_in_executor(pool, _child_transcribe, str(path))
+            if pool is None:
+                pool = await self._start_loaded()
+            try:
+                future = asyncio.get_running_loop().run_in_executor(
+                    pool, _child_transcribe, str(path)
+                )
+            except BrokenProcessPool:  # the idle child died: not this clip's doing
+                log.warning("The idle transcription process had died; starting a new one.")
+                self._discard(pool)
+                pool = await self._start_loaded()
+                future = asyncio.get_running_loop().run_in_executor(
+                    pool, _child_transcribe, str(path)
+                )
             return await asyncio.wait_for(future, self._timeout)
         except TimeoutError:
             log.error(

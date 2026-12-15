@@ -24,3 +24,20 @@ class BigModel:
         if path.name == "slow":
             time.sleep(30)
         return f"{self.label}: {path.name} (pid {os.getpid()})"
+
+
+class LoadsBadly:
+    """A backend whose separate `load()` step fails, the way a real model can."""
+
+    def __init__(self, mode: str = "error") -> None:
+        self.mode = mode
+
+    def load(self) -> None:
+        if self.mode == "die":
+            os._exit(1)  # killed while loading (out of memory)
+        if self.mode == "hang":
+            time.sleep(30)
+        raise RuntimeError("no such model")
+
+    def transcribe(self, path: Path) -> str:
+        return "never"

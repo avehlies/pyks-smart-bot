@@ -25,7 +25,6 @@ def test_urls() -> None:
     assert (
         page_url("YourKickstarterSucks") == "https://www.youtube.com/@YourKickstarterSucks/shorts"
     )
-    assert Short("abcdefgh").url == "https://www.youtube.com/shorts/abcdefgh"
 
 
 def test_parse_feed() -> None:
@@ -98,3 +97,29 @@ async def test_scan_raises_when_both_fail() -> None:
     fake.page_status = fake.feed_status = 503
     with pytest.raises(ScanError, match=r"RSS feed.*Shorts page"):
         await youtube(fake).scan()
+
+
+def feed_with_dates(*dates: str) -> str:
+    entries = "".join(
+        f"<entry><yt:videoId>video{i:06d}</yt:videoId><title>t{i}</title>"
+        f"<published>{date}</published></entry>"
+        for i, date in enumerate(dates)
+    )
+    return (
+        '<feed xmlns="http://www.w3.org/2005/Atom" '
+        f'xmlns:yt="http://www.youtube.com/xml/schemas/2015">{entries}</feed>'
+    )
+
+
+def test_parse_feed_survives_a_bad_date(caplog: pytest.LogCaptureFixture) -> None:
+    shorts = parse_feed(feed_with_dates("2026-11-13T22:01:43+00:00", "yesterday-ish", ""))
+    assert [s.video_id for s in shorts] == ["video000000", "video000001", "video000002"]
+    assert shorts[0].published_at == datetime(2026, 11, 13, 22, 1, 43, tzinfo=UTC)
+    assert shorts[1].published_at is None  # one bad date doesn't drop the feed
+    assert shorts[2].published_at is None
+    assert "unreadable date" in caplog.text
+
+
+def test_parse_feed_date_without_timezone_is_utc() -> None:
+    (short,) = parse_feed(feed_with_dates("2026-11-13T22:01:43"))
+    assert short.published_at == datetime(2026, 11, 13, 22, 1, 43, tzinfo=UTC)

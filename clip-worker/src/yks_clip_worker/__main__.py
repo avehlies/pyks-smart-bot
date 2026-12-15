@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import logging
 import signal
 
@@ -12,6 +13,7 @@ import httpx
 
 from yks_clip_worker.config import WorkerSettings, get_settings
 from yks_clip_worker.discord_api import DiscordAPI
+from yks_clip_worker.media import remove_stale_temp_dirs
 from yks_clip_worker.queue import ClipQueue
 from yks_clip_worker.transcriber import ProcessTranscriber
 from yks_clip_worker.worker import Worker
@@ -24,7 +26,9 @@ async def run(settings: WorkerSettings) -> None:
     pool = await asyncpg.create_pool(
         settings.database_url, min_size=1, max_size=3, command_timeout=60
     )
-    listen_conn = await asyncpg.connect(settings.database_url, command_timeout=60)
+    # The LISTEN connection; the worker opens it, and again if it's dropped, and closes it.
+    connect = functools.partial(asyncpg.connect, settings.database_url, command_timeout=60)
+    await asyncio.to_thread(remove_stale_temp_dirs)
     discord = DiscordAPI(settings.auth_token)
     http = httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=120.0), follow_redirects=True)
     transcriber = ProcessTranscriber.whisper(
@@ -45,7 +49,7 @@ async def run(settings: WorkerSettings) -> None:
         transcriber=transcriber,
         settings=settings,
     )
-    task = asyncio.create_task(worker.run(listen_conn))
+    task = asyncio.create_task(worker.run(connect))
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         with contextlib.suppress(NotImplementedError):  # not available on Windows
@@ -58,7 +62,6 @@ async def run(settings: WorkerSettings) -> None:
         await transcriber.aclose()
         await http.aclose()
         await discord.aclose()
-        await listen_conn.close()
         await pool.close()
 
 
