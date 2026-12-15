@@ -13,6 +13,7 @@ from pathlib import Path
 
 import asyncpg
 import httpx
+from yks_worker_common.heartbeat import heartbeat
 
 from yks_clip_worker.config import WorkerSettings
 from yks_clip_worker.discord_api import DiscordAPI, DiscordError, DiscordUnavailable
@@ -242,8 +243,8 @@ class Worker:
             return False  # no limit on a clip (so no way to tell), or not on one
         return time.monotonic() - self._busy_since > self._stall_limit()
 
-    async def beat(self) -> bool:
-        """Touch the heartbeat file if the worker is healthy. Returns whether it did."""
+    async def healthy(self) -> bool:
+        """Is the worker fit to report healthy: not stuck, and the database answers?"""
         if self.stalled():
             log.warning("No progress for over %.0fs; not reporting healthy.", self._stall_limit())
             return False
@@ -252,25 +253,7 @@ class Worker:
         except (OSError, TimeoutError, asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
             log.warning("Database check failed (%r); not reporting healthy.", exc)
             return False
-        self._touch_heartbeat()
         return True
-
-    # A file in /tmp: these are too quick to bother a thread with.
-    def _touch_heartbeat(self) -> None:
-        Path(self.settings.heartbeat_file).touch()
-
-    def _remove_heartbeat(self) -> None:
-        with contextlib.suppress(OSError):
-            Path(self.settings.heartbeat_file).unlink(missing_ok=True)
-
-    async def heartbeat(self) -> None:
-        """Run `beat` every HEARTBEAT_INTERVAL_SECONDS, for the Docker healthcheck."""
-        while True:
-            try:
-                await self.beat()
-            except OSError as exc:  # can't write the file
-                log.warning("Could not write the heartbeat file: %s", exc)
-            await asyncio.sleep(self.settings.heartbeat_interval_seconds)
 
     def _outage_wait(self, outage: Outage) -> float:
         """Seconds to wait: 1, 2, 4, 8 minutes, then 15, or longer if Discord said so."""
@@ -299,8 +282,7 @@ class Worker:
                 backlog := await self.queue.redo_backlog(max_attempts=self.settings.max_attempts)
             ):
                 log.info("%d clip(s) to re-transcribe with %s.", backlog, self.queue.model)
-            heartbeat = asyncio.create_task(self.heartbeat())
-            try:
+            async with heartbeat(self.settings, self.healthy):
                 while True:
                     self._wake.clear()
                     if listen_conn.is_closed():
@@ -324,9 +306,6 @@ class Worker:
                         await asyncio.wait_for(
                             self._wake.wait(), timeout=self.settings.poll_interval_seconds
                         )
-            finally:
-                heartbeat.cancel()
-                self._remove_heartbeat()  # a stopped worker isn't healthy
         finally:
             with contextlib.suppress(Exception):
                 await listen_conn.close(timeout=5)

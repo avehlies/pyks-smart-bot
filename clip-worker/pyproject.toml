@@ -7,6 +7,7 @@ license = "MIT"
 requires-python = ">=3.12"
 # Deliberately independent of the bot package: it only shares the database (the `clips` table).
 dependencies = [
+    "yks-worker-common",
     "asyncpg>=0.30",
     "httpx>=0.28",
     "pydantic-settings>=2.16",
@@ -18,6 +19,9 @@ dependencies = [
 [project.scripts]
 yks-clip-worker = "yks_clip_worker.__main__:main"
 yks-clip-worker-health = "yks_clip_worker.health:main"
+
+[tool.uv.sources]
+yks-worker-common = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

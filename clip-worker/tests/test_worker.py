@@ -14,9 +14,8 @@ from pathlib import Path
 import asyncpg
 import httpx
 import pytest
-from yks_clip_worker.config import WorkerSettings, asyncpg_dsn
+from yks_clip_worker.config import WorkerSettings
 from yks_clip_worker.discord_api import DiscordAPI, DiscordError, DiscordUnavailable
-from yks_clip_worker.health import check, effective_max_age
 from yks_clip_worker.media import link_expires_at, link_is_fresh, remove_stale_temp_dirs
 from yks_clip_worker.queue import ClipQueue
 from yks_clip_worker.transcriber import (
@@ -25,6 +24,8 @@ from yks_clip_worker.transcriber import (
     release_free_memory,
 )
 from yks_clip_worker.worker import Outage, Worker
+from yks_worker_common.health import check
+from yks_worker_common.heartbeat import beat as write_heartbeat
 
 CHANNEL = 111
 MODEL = "small.en"  # the model the test worker runs
@@ -388,10 +389,10 @@ async def test_cancel_mid_job_hands_the_clip_back(
 
 
 async def test_run_wakes_on_notify(
-    worker: Worker, pool: asyncpg.Pool, fake_discord: FakeDiscord, worker_dsn: str
+    worker: Worker, pool: asyncpg.Pool, fake_discord: FakeDiscord, migrated_dsn: str
 ) -> None:
     worker.settings = worker.settings.model_copy(update={"poll_interval_seconds": 120})
-    connect = Connector(worker_dsn)
+    connect = Connector(migrated_dsn)
     task = asyncio.create_task(worker.run(connect))
     try:
         await asyncio.sleep(0.2)  # let it drain the (empty) queue and start waiting
@@ -550,13 +551,17 @@ async def test_stale_redo_claims_are_taken_again(pool: asyncpg.Pool) -> None:
 # --- health -------------------------------------------------------------------------------------
 
 
+async def beat(worker: Worker) -> bool:
+    return await write_heartbeat(Path(worker.settings.heartbeat_file), worker.healthy)
+
+
 def heartbeat_exists(worker: Worker) -> bool:
     return Path(worker.settings.heartbeat_file).exists()
 
 
 async def test_heartbeat_when_healthy(worker: Worker) -> None:
     heartbeat = Path(worker.settings.heartbeat_file)
-    assert await worker.beat() is True
+    assert await beat(worker) is True
     assert check(heartbeat, 120) is None
 
 
@@ -565,7 +570,7 @@ async def test_no_heartbeat_when_stuck(worker: Worker) -> None:
     assert not worker.stalled()  # idle: however long the poll interval is
     worker._busy_since = time.monotonic() - limit - 1  # one clip has taken this long
     assert worker.stalled()
-    assert await worker.beat() is False
+    assert await beat(worker) is False
     assert not heartbeat_exists(worker)
 
     worker.settings = worker.settings.model_copy(update={"transcribe_timeout_seconds": 0})
@@ -579,14 +584,14 @@ async def test_no_heartbeat_without_the_database(
         raise ConnectionRefusedError("database is down")
 
     monkeypatch.setattr(worker.queue, "ping", refused)
-    assert await worker.beat() is False
+    assert await beat(worker) is False
     assert not heartbeat_exists(worker)
 
 
 async def test_run_keeps_the_heartbeat_and_removes_it_on_exit(
-    worker: Worker, worker_dsn: str
+    worker: Worker, migrated_dsn: str
 ) -> None:
-    connect = Connector(worker_dsn)
+    connect = Connector(migrated_dsn)
     task = asyncio.create_task(worker.run(connect))
     try:
         for _ in range(100):
@@ -601,21 +606,7 @@ async def test_run_keeps_the_heartbeat_and_removes_it_on_exit(
     assert not heartbeat_exists(worker)
 
 
-def test_health_check(tmp_path: Path) -> None:
-    heartbeat = tmp_path / "heartbeat"
-    assert "no heartbeat file" in check(heartbeat, 120)
-    heartbeat.touch()
-    modified = heartbeat.stat().st_mtime
-    assert check(heartbeat, 120, now=modified + 60) is None
-    assert "last heartbeat 180s ago" in check(heartbeat, 120, now=modified + 180)
-
-
 # --- config and the Whisper wrapper -----------------------------------------------------------
-
-
-def test_dsn_accepts_the_bots_url() -> None:
-    assert asyncpg_dsn("postgresql+asyncpg://u:p@db/yks") == "postgresql://u:p@db/yks"
-    assert asyncpg_dsn("postgres://u:p@db/yks") == "postgresql://u:p@db/yks"
 
 
 def test_whisper_transcriber_joins_segments(
@@ -708,11 +699,6 @@ def test_whisper_transcriber_language(
 
 def test_release_free_memory_is_safe_to_call() -> None:
     release_free_memory()  # glibc: trims the heap; elsewhere: does nothing
-
-
-def test_health_limit_is_at_least_two_beats() -> None:
-    assert effective_max_age(120, 30) == 120
-    assert effective_max_age(120, 60) == 130  # the short worker's interval, same .env
 
 
 # --- outages: Discord or the model is down, so no clip should lose an attempt -------------------
@@ -874,7 +860,7 @@ async def test_run_waits_out_an_outage_then_carries_on(
     worker: Worker,
     pool: asyncpg.Pool,
     fake_discord: FakeDiscord,
-    worker_dsn: str,
+    migrated_dsn: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     worker.outage_delays = (0.6,)
@@ -882,7 +868,7 @@ async def test_run_waits_out_an_outage_then_carries_on(
     first = await insert_clip(pool, 1, 1)
     discord_down(fake_discord)
     caplog.set_level(logging.INFO)
-    task = asyncio.create_task(worker.run(Connector(worker_dsn)))
+    task = asyncio.create_task(worker.run(Connector(migrated_dsn)))
     try:
         for _ in range(100):
             if any(r.levelno == logging.ERROR for r in caplog.records):
@@ -891,7 +877,7 @@ async def test_run_waits_out_an_outage_then_carries_on(
         error = next(r.getMessage() for r in caplog.records if r.levelno == logging.ERROR)
         assert "HTTP 500" in error and "trying again in 1 seconds" in error
         assert (await clip_row(pool, first))["attempts"] == 0
-        assert heartbeat_exists(worker) or await worker.beat()  # still healthy while waiting
+        assert heartbeat_exists(worker) or await beat(worker)  # still healthy while waiting
 
         # Discord is back and a NOTIFY arrives, but the wait isn't cut short.
         discord_up(fake_discord)
@@ -913,12 +899,12 @@ async def test_outage_delays_grow_and_cap(worker: Worker) -> None:
 
 
 async def test_cancel_during_an_outage_wait_is_immediate(
-    worker: Worker, pool: asyncpg.Pool, fake_discord: FakeDiscord, worker_dsn: str
+    worker: Worker, pool: asyncpg.Pool, fake_discord: FakeDiscord, migrated_dsn: str
 ) -> None:
     fake_discord.messages[1] = [1]
     clip_id = await insert_clip(pool, 1, 1)
     discord_down(fake_discord)
-    connect = Connector(worker_dsn)
+    connect = Connector(migrated_dsn)
     task = asyncio.create_task(worker.run(connect))  # default delays: 1 minute
     await asyncio.sleep(0.5)  # it's waiting now
     assert not task.done()
@@ -1088,11 +1074,11 @@ async def test_run_reconnects_after_postgres_drops_the_listen_connection(
     worker: Worker,
     pool: asyncpg.Pool,
     fake_discord: FakeDiscord,
-    worker_dsn: str,
+    migrated_dsn: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     worker.settings = worker.settings.model_copy(update={"poll_interval_seconds": 120})
-    connect = Connector(worker_dsn)
+    connect = Connector(migrated_dsn)
     task = asyncio.create_task(worker.run(connect))
     try:
         await asyncio.sleep(0.3)
@@ -1118,8 +1104,8 @@ async def test_run_reconnects_after_postgres_drops_the_listen_connection(
     assert connect.connections[1].is_closed()  # closed at shutdown
 
 
-async def test_a_failed_reconnect_ends_the_worker(worker: Worker, worker_dsn: str) -> None:
-    real = Connector(worker_dsn)
+async def test_a_failed_reconnect_ends_the_worker(worker: Worker, migrated_dsn: str) -> None:
+    real = Connector(migrated_dsn)
 
     async def connect() -> asyncpg.Connection:
         if real.connections:

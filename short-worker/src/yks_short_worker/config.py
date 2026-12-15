@@ -5,22 +5,10 @@ from __future__ import annotations
 from functools import lru_cache
 
 from pydantic import field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from yks_worker_common.config import BaseWorkerSettings
 
 
-def asyncpg_dsn(url: str) -> str:
-    """Accept the bot's SQLAlchemy URL (`postgresql+asyncpg://`) or a plain Postgres URL."""
-    for prefix in ("postgresql+asyncpg://", "postgres://"):
-        if url.startswith(prefix):
-            return "postgresql://" + url[len(prefix) :]
-    return url
-
-
-class WorkerSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
-
-    database_url: str = "postgresql://yks:yks@localhost:5432/yks"
-
+class WorkerSettings(BaseWorkerSettings):
     # The YouTube channel: its handle for the Shorts page, its id (UC...) for the RSS feed.
     youtube_handle: str = "YourKickstarterSucks"
     youtube_channel_id: str = "UCt_yVzAjE5AQUNMlLAw5jtA"
@@ -36,13 +24,6 @@ class WorkerSettings(BaseSettings):
     heartbeat_file: str = "/tmp/yks-short-worker.heartbeat"
     heartbeat_interval_seconds: float = 60.0
     heartbeat_max_age_seconds: float = 300.0
-
-    log_level: str = "INFO"
-
-    @field_validator("database_url")
-    @classmethod
-    def _dsn(cls, value: str) -> str:
-        return asyncpg_dsn(value)
 
     @field_validator("youtube_handle")
     @classmethod

@@ -4,18 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import logging
-import signal
 
 import asyncpg
 import httpx
+from yks_worker_common.runtime import run_until_stopped, setup_logging
 
 from yks_short_worker.config import WorkerSettings, get_settings
 from yks_short_worker.store import ShortStore
 from yks_short_worker.worker import Worker
 from yks_short_worker.youtube import YouTube
-
-log = logging.getLogger("yks_short_worker")
 
 
 async def run(settings: WorkerSettings) -> None:
@@ -31,15 +28,8 @@ async def run(settings: WorkerSettings) -> None:
         ),
         settings=settings,
     )
-    task = asyncio.create_task(worker.run())
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        with contextlib.suppress(NotImplementedError):  # not available on Windows
-            loop.add_signal_handler(sig, task.cancel)
     try:
-        await task
-    except asyncio.CancelledError:
-        log.info("Shutting down.")
+        await run_until_stopped(worker.run())
     finally:
         await http.aclose()
         await pool.close()
@@ -47,12 +37,7 @@ async def run(settings: WorkerSettings) -> None:
 
 def main() -> None:
     settings = get_settings()
-    logging.basicConfig(
-        level=settings.log_level.upper(),
-        format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    setup_logging(settings.log_level)
     with contextlib.suppress(KeyboardInterrupt):
         asyncio.run(run(settings))
 

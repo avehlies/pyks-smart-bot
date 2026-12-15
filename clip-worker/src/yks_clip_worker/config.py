@@ -4,22 +4,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from yks_worker_common.config import BaseWorkerSettings
 
 
-def asyncpg_dsn(url: str) -> str:
-    """Accept the bot's SQLAlchemy URL (`postgresql+asyncpg://`) or a plain Postgres URL."""
-    for prefix in ("postgresql+asyncpg://", "postgres://"):
-        if url.startswith(prefix):
-            return "postgresql://" + url[len(prefix) :]
-    return url
-
-
-class WorkerSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
-
-    database_url: str = "postgresql://yks:yks@localhost:5432/yks"
+class WorkerSettings(BaseWorkerSettings):
     # The bot's token: used read-only, to fetch fresh attachment URLs (Discord CDN links expire).
     auth_token: str = ""
 
@@ -67,13 +55,6 @@ class WorkerSettings(BaseSettings):
     # The queue counts as stuck when one clip has taken this long beyond TRANSCRIBE_TIMEOUT_SECONDS
     # (the rest is for refreshing the link and downloading).
     stall_margin_seconds: float = 1800.0
-
-    log_level: str = "INFO"
-
-    @field_validator("database_url")
-    @classmethod
-    def _dsn(cls, value: str) -> str:
-        return asyncpg_dsn(value)
 
 
 @lru_cache
