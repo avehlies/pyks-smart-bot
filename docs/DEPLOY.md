@@ -133,11 +133,7 @@ docker compose ps -a
 docker compose logs migrate
 ```
 
-`postgres` should be **healthy**, and `migrate` should show **Exited (0)**. Its log should end with:
-```
-Running upgrade  -> fb111a7391c0, initial schema
-Running upgrade fb111a7391c0 -> 0c4342cb8e82, clip retry_at
-```
+`postgres` should be **healthy**, and `migrate` should show **Exited (0)**. Its log should end with a `Running upgrade ... -> <revision>, <description>` line for the newest migration in `migrations/versions`.
 
 ### 3.3 Start the bot and the workers
 

@@ -25,7 +25,7 @@ A short is never posted twice. The bot claims each one by setting `announced_at`
 - **Discord refuses it** (a 4xx, such as missing permissions): nothing was posted, so the claim is released and the next poll retries.
 - **Discord returns a 5xx, the request times out, or the bot dies mid-post:** the message may have gone out, so the short stays claimed and isn't retried. At worst a short is missed, never doubled. The log says which short.
 
-If `YKS_SHORTS_CHANNEL_ID` isn't set, the bot doesn't post, and shorts wait in the table.
+If `YKS_SHORTS_CHANNEL_ID` isn't set, the bot doesn't post. The shorts don't wait for ever: once one is older than `ANNOUNCE_MAX_AGE_HOURS` (counted from its publish date, or from when it was first seen if it has none), the worker marks it as never to be posted. So setting the channel later doesn't post a backlog, only shorts newer than that.
 
 ## Configuration
 
@@ -37,10 +37,11 @@ If `YKS_SHORTS_CHANNEL_ID` isn't set, the bot doesn't post, and shorts wait in t
 | `SCAN_INTERVAL_MINUTES` | `30` | |
 | `ANNOUNCE_MAX_AGE_HOURS` | `72` | Older shorts, or ones the feed doesn't date within this long, are marked as not to be posted. |
 
-Posting is configured on the bot: `YKS_SHORTS_CHANNEL_ID` is the channel (and the only one `!short` answers in). The bot needs **Send Messages** and **Embed Links** there.
 | `HEARTBEAT_FILE` | `/tmp/yks-short-worker.heartbeat` | See [Health](#health). |
 | `HEARTBEAT_INTERVAL_SECONDS` | `60` | |
-| `HEARTBEAT_MAX_AGE_SECONDS` | `300` | |
+| `HEARTBEAT_MAX_AGE_SECONDS` | `300` | The health check allows at least two intervals plus 10 seconds, so a limit lower than that doesn't make the worker flap. |
+
+Posting is configured on the bot: `YKS_SHORTS_CHANNEL_ID` is the channel (and the only one `!short` answers in). The bot needs **Send Messages** and **Embed Links** there.
 
 ## Health
 

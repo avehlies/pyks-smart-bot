@@ -6,6 +6,7 @@ bot's poll would pick up: `announced_at` NULL and a `published_at`.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,7 +15,7 @@ import asyncpg
 import pytest
 from fake_youtube import FakeYouTube
 from yks_short_worker.config import WorkerSettings
-from yks_short_worker.health import check
+from yks_short_worker.health import check, effective_max_age
 from yks_short_worker.store import ShortStore
 from yks_short_worker.worker import Worker
 from yks_short_worker.youtube import YouTube
@@ -153,3 +154,46 @@ async def test_heartbeat(worker: Worker, tmp_path: Path) -> None:
     assert await worker.beat()
     assert check(path, 300) is None
     assert "ago" in (check(path, 300, now=time.time() + 600) or "")
+
+
+async def test_heartbeat_survives_an_unwritable_file(
+    worker: Worker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worker.settings = worker.settings.model_copy(
+        update={"heartbeat_file": str(tmp_path / "missing-dir" / "heartbeat")}
+    )
+    assert await worker.beat() is False  # logged, not raised
+
+    calls = 0
+
+    async def flaky() -> bool:
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(worker, "beat", flaky)
+    worker.settings = worker.settings.model_copy(update={"heartbeat_interval_seconds": 0.01})
+    task = asyncio.create_task(worker._heartbeat())
+    await asyncio.sleep(0.2)
+    assert not task.done()  # still looping after repeated failures
+    assert calls > 1
+    task.cancel()
+
+
+async def test_run_removes_the_heartbeat_on_exit(worker: Worker, tmp_path: Path) -> None:
+    path = tmp_path / "heartbeat"
+    task = asyncio.create_task(worker.run())
+    for _ in range(100):
+        if path.exists():
+            break
+        await asyncio.sleep(0.05)
+    assert path.exists()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not path.exists()
+
+
+def test_health_limit_is_at_least_two_beats() -> None:
+    assert effective_max_age(120, 60) == 130  # the clip worker's limit with this one's interval
+    assert effective_max_age(300, 60) == 300

@@ -35,6 +35,26 @@ class Job:
     old_model: str | None = None
 
 
+@dataclass(frozen=True)
+class Reclaimed:
+    requeued: int  # back to `pending`
+    failed: int  # out of attempts: marked `failed`
+
+
+# The claim a worker holds on a job, as an SQL condition: $1 id, $2 attempts, $3 status.
+LEASE = "id = $1 AND attempts = $2 AND claimed_at IS NOT NULL AND status = $3::varchar"
+
+
+def _status(job: Job) -> str:
+    """The status a claimed job's row has: a redo stays `done` while it's being redone."""
+    return "done" if job.redo else "processing"
+
+
+def _applied(result: str) -> bool:
+    """Did an UPDATE ("UPDATE <n>") change a row?"""
+    return int(result.split()[-1]) > 0
+
+
 def backoff(attempts: int) -> timedelta:
     """Wait 1, 4, 9, ... minutes after the 1st, 2nd, 3rd failure."""
     return timedelta(minutes=attempts * attempts)
@@ -45,20 +65,33 @@ class ClipQueue:
         self.pool = pool
         self.model = model  # the Whisper model this worker runs, recorded with each transcript
 
-    async def reclaim_stale(self, older_than: timedelta) -> int:
-        """Put back clips left in `processing` (worker crashed or was killed mid-job)."""
-        result = await self.pool.execute(
+    async def reclaim_stale(self, older_than: timedelta, *, max_attempts: int) -> Reclaimed:
+        """Put back clips left in `processing` (worker crashed or was killed mid-job).
+
+        A clip that has used all its attempts is marked `failed` instead: it probably kills the
+        worker (out of memory, say), and would otherwise be retried for ever."""
+        rows = await self.pool.fetch(
             """
-            UPDATE clips SET status = 'pending', claimed_at = NULL
+            UPDATE clips SET
+                status = CASE WHEN attempts >= $2 THEN 'failed' ELSE 'pending' END,
+                claimed_at = NULL,
+                last_error = CASE WHEN attempts >= $2
+                    THEN 'The worker died while transcribing this clip' ELSE last_error END
             WHERE status = 'processing' AND claimed_at < now() - $1::interval
+            RETURNING status
             """,
             older_than,
+            max_attempts,
         )
-        return int(result.split()[-1])
+        failed = sum(row["status"] == "failed" for row in rows)
+        return Reclaimed(requeued=len(rows) - failed, failed=failed)
 
     async def claim(self) -> Job | None:
         """Take the newest ready clip, so fresh posts are searchable quickly even during a
-        big backfill. SKIP LOCKED lets several workers run side by side."""
+        big backfill. SKIP LOCKED lets several workers run side by side.
+
+        "Newest" is the Discord message, not the row: a history backfill inserts newest first, so
+        the oldest messages have the highest ids."""
         row = await self.pool.fetchrow(
             """
             UPDATE clips
@@ -67,7 +100,7 @@ class ClipQueue:
                 SELECT id FROM clips
                 WHERE status = 'pending' AND NOT deleted
                   AND (retry_at IS NULL OR retry_at <= now())
-                ORDER BY id DESC
+                ORDER BY message_id DESC, id DESC
                 FOR UPDATE SKIP LOCKED
                 LIMIT 1
             )
@@ -93,7 +126,7 @@ class ClipQueue:
                   AND attempts < $2
                   AND (retry_at IS NULL OR retry_at <= now())
                   AND (claimed_at IS NULL OR claimed_at < now() - $3::interval)
-                ORDER BY id DESC
+                ORDER BY message_id DESC, id DESC
                 FOR UPDATE SKIP LOCKED
                 LIMIT 1
             )
@@ -106,87 +139,119 @@ class ClipQueue:
         )
         return Job(**dict(row), redo=True) if row else None
 
-    async def complete(self, job: Job, transcription: str) -> None:
+    # Every update below only applies while the worker still holds the claim: `attempts` is the
+    # claim's token (each claim bumps it), and `claimed_at` is cleared when the claim ends. So a
+    # worker whose clip was reclaimed and taken by another can't overwrite that one's result. Each
+    # returns whether it applied.
+
+    async def renew(self, job: Job) -> bool:
+        """Show the claim is still in use, so a long clip isn't reclaimed as abandoned."""
+        result = await self.pool.execute(
+            f"UPDATE clips SET claimed_at = now() WHERE {LEASE}", job.id, job.attempts, _status(job)
+        )
+        return _applied(result)
+
+    async def complete(self, job: Job, transcription: str) -> bool:
         # `attempts` restarts at 0: on a `done` clip it counts attempts to re-transcribe it.
-        await self.pool.execute(
-            """
-            UPDATE clips SET status = 'done', transcription = $2, transcribed_model = $3,
+        result = await self.pool.execute(
+            f"""
+            UPDATE clips SET status = 'done', transcription = $4, transcribed_model = $5,
                 transcribed_at = now(), attempts = 0,
                 claimed_at = NULL, retry_at = NULL, last_error = NULL
-            WHERE id = $1
+            WHERE {LEASE}
             """,
             job.id,
+            job.attempts,
+            _status(job),
             transcription,
             self.model,
         )
+        return _applied(result)
 
     async def fail(
         self, job: Job, error: str, *, max_attempts: int, permanent: bool = False
-    ) -> str:
+    ) -> str | None:
         """Record a failed attempt: retry later with backoff, or give up. Returns "pending" (it
-        will be retried) or "failed" (given up). A failed redo keeps its old transcript and stays
-        `done`; giving up sets `attempts` to the limit so it isn't claimed again."""
+        will be retried) or "failed" (given up), or None if the claim was lost. A failed redo
+        keeps its old transcript and stays `done`; giving up sets `attempts` to the limit so it
+        isn't claimed again."""
         status = "failed" if permanent or job.attempts >= max_attempts else "pending"
         if job.redo:
-            await self.pool.execute(
-                """
-                UPDATE clips SET last_error = $2, claimed_at = NULL,
-                    attempts = CASE WHEN $3 THEN greatest(attempts, $4) ELSE attempts END,
-                    retry_at = CASE WHEN $3 THEN NULL ELSE now() + $5::interval END
-                WHERE id = $1 AND status = 'done'
+            result = await self.pool.execute(
+                f"""
+                UPDATE clips SET last_error = $4, claimed_at = NULL,
+                    attempts = CASE WHEN $5 THEN greatest(attempts, $6) ELSE attempts END,
+                    retry_at = CASE WHEN $5 THEN NULL ELSE now() + $7::interval END
+                WHERE {LEASE}
                 """,
                 job.id,
+                job.attempts,
+                _status(job),
                 error[:2000],
                 status == "failed",
                 max_attempts,
                 backoff(job.attempts),
             )
-            return status
-        await self.pool.execute(
-            """
-            UPDATE clips SET status = $2::varchar, last_error = $3, claimed_at = NULL,
-                retry_at = CASE WHEN $2::varchar = 'pending' THEN now() + $4::interval END
-            WHERE id = $1
-            """,
-            job.id,
-            status,
-            error[:2000],
-            backoff(job.attempts),
-        )
-        return status
-
-    async def release(self, job: Job) -> None:
-        """Hand a job back untouched (shutting down mid-job): this attempt doesn't count."""
-        if job.redo:
-            await self.pool.execute(
-                """
-                UPDATE clips SET claimed_at = NULL, attempts = greatest(attempts - 1, 0)
-                WHERE id = $1 AND status = 'done'
+        else:
+            result = await self.pool.execute(
+                f"""
+                UPDATE clips SET status = $4::varchar, last_error = $5, claimed_at = NULL,
+                    retry_at = CASE WHEN $4::varchar = 'pending' THEN now() + $6::interval END
+                WHERE {LEASE}
                 """,
                 job.id,
+                job.attempts,
+                _status(job),
+                status,
+                error[:2000],
+                backoff(job.attempts),
             )
-            return
-        await self.pool.execute(
-            """
-            UPDATE clips SET status = 'pending', claimed_at = NULL,
-                attempts = greatest(attempts - 1, 0)
-            WHERE id = $1 AND status = 'processing'
-            """,
-            job.id,
-        )
+        return status if _applied(result) else None
 
-    async def mark_deleted(self, job: Job) -> None:
-        await self.pool.execute(
-            """
+    async def release(self, job: Job) -> bool:
+        """Hand a job back untouched (shutting down, or Discord/the model is down): this attempt
+        doesn't count."""
+        if job.redo:
+            result = await self.pool.execute(
+                f"""
+                UPDATE clips SET claimed_at = NULL, attempts = greatest(attempts - 1, 0)
+                WHERE {LEASE}
+                """,
+                job.id,
+                job.attempts,
+                _status(job),
+            )
+        else:
+            result = await self.pool.execute(
+                f"""
+                UPDATE clips SET status = 'pending', claimed_at = NULL,
+                    attempts = greatest(attempts - 1, 0)
+                WHERE {LEASE}
+                """,
+                job.id,
+                job.attempts,
+                _status(job),
+            )
+        return _applied(result)
+
+    async def mark_deleted(self, job: Job) -> bool:
+        result = await self.pool.execute(
+            f"""
             UPDATE clips SET deleted = true, status = 'skipped', claimed_at = NULL,
                 last_error = 'Discord message or attachment no longer exists'
-            WHERE id = $1
+            WHERE {LEASE}
             """,
             job.id,
+            job.attempts,
+            _status(job),
         )
+        return _applied(result)
 
-    async def update_url(self, job: Job, url: str) -> None:
-        await self.pool.execute("UPDATE clips SET url = $2 WHERE id = $1", job.id, url)
+    async def update_url(self, job: Job, url: str) -> bool:
+        result = await self.pool.execute(
+            f"UPDATE clips SET url = $4 WHERE {LEASE}", job.id, job.attempts, _status(job), url
+        )
+        return _applied(result)
 
     async def ping(self) -> None:
         await self.pool.fetchval("SELECT 1")

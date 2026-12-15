@@ -19,7 +19,7 @@ import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -52,14 +52,6 @@ class Short:
     title: str | None = None
     published_at: datetime | None = None
 
-    @property
-    def url(self) -> str:
-        return short_url(self.video_id)
-
-
-def short_url(video_id: str) -> str:
-    return f"https://www.youtube.com/shorts/{video_id}"
-
 
 def feed_url(channel_id: str) -> str:
     playlist = "UUSH" + channel_id.removeprefix("UC")
@@ -71,6 +63,21 @@ def page_url(handle: str) -> str:
 
 
 # --- parsing --------------------------------------------------------------------------------
+
+
+def _parse_published(value: str | None, video_id: str) -> datetime | None:
+    """The entry's date, or None (with a warning) if it's missing or unreadable. A date with no
+    timezone is taken as UTC."""
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip())
+    except ValueError:
+        log.warning(
+            "Short %s has an unreadable date (%r); treating it as undated.", video_id, value
+        )
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def parse_feed(xml: str | bytes) -> list[Short]:
@@ -86,12 +93,11 @@ def parse_feed(xml: str | bytes) -> list[Short]:
         video_id = (entry.findtext(f"{_YT}videoId") or "").strip()
         if not _VIDEO_ID.match(video_id):
             continue
-        published = entry.findtext(f"{_ATOM}published")
         shorts.append(
             Short(
                 video_id=video_id,
                 title=(entry.findtext(f"{_ATOM}title") or "").strip() or None,
-                published_at=datetime.fromisoformat(published) if published else None,
+                published_at=_parse_published(entry.findtext(f"{_ATOM}published"), video_id),
             )
         )
     return shorts

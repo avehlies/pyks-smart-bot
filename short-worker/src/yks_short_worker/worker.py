@@ -58,6 +58,7 @@ class Worker:
             heartbeat.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await heartbeat
+            self._remove_heartbeat()  # a stopped worker isn't healthy
 
     async def beat(self) -> bool:
         """Touch the heartbeat file if the database answers."""
@@ -67,10 +68,21 @@ class Worker:
             log.warning("Heartbeat: database check failed: %s", exc)
             return False
         if ok:
-            await asyncio.to_thread(Path(self.settings.heartbeat_file).touch)
+            try:
+                await asyncio.to_thread(Path(self.settings.heartbeat_file).touch)
+            except OSError as exc:  # can't write the file: say so, and let the check fail
+                log.warning("Could not write the heartbeat file: %s", exc)
+                return False
         return ok
+
+    def _remove_heartbeat(self) -> None:
+        with contextlib.suppress(OSError):
+            Path(self.settings.heartbeat_file).unlink(missing_ok=True)
 
     async def _heartbeat(self) -> None:
         while True:
-            await self.beat()
+            try:
+                await self.beat()
+            except Exception:  # the loop must outlive any one failure
+                log.exception("Heartbeat failed")
             await asyncio.sleep(self.settings.heartbeat_interval_seconds)

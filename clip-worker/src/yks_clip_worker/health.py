@@ -25,9 +25,18 @@ def check(path: Path, max_age: float, *, now: float | None = None) -> str | None
     return None
 
 
+def effective_max_age(max_age: float, interval: float) -> float:
+    """Never less than two beats plus a margin. Both workers read the same HEARTBEAT_* names from
+    one .env but beat at different intervals, so a limit that suits one would flap the other."""
+    return max(max_age, 2 * interval + 10)
+
+
 def main() -> None:
     settings = get_settings()
-    problem = check(Path(settings.heartbeat_file), settings.heartbeat_max_age_seconds)
+    max_age = effective_max_age(
+        settings.heartbeat_max_age_seconds, settings.heartbeat_interval_seconds
+    )
+    problem = check(Path(settings.heartbeat_file), max_age)
     if problem:
         print(f"unhealthy: {problem}", file=sys.stderr)
         sys.exit(1)
