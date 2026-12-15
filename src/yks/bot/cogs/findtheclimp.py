@@ -16,8 +16,10 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from yks.bot.clip_messages import fetch_clip_message
 from yks.bot.media import ClipMedia, LinkGone, download_media, link_is_fresh, upload_limit
-from yks.db.clips import get_clip, mark_messages_deleted, search_clips, set_clip_url
+from yks.bot.utils import parse_int
+from yks.db.clips import get_clip, search_clips, set_clip_url
 
 if TYPE_CHECKING:
     from yks.bot.client import YKSBot
@@ -156,17 +158,29 @@ class PostClipView(discord.ui.View):
 
     async def on_timeout(self) -> None:
         self._release(cancel=True)
+        if self.message is not None:  # take the buttons away, they no longer work
+            with contextlib.suppress(discord.HTTPException):
+                await self.message.edit(view=None)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if self.cog.bot.is_blocked(interaction.user.id):
+            return False
         return interaction.user.id == self.requester_id
 
     @discord.ui.button(label="Post it", style=discord.ButtonStyle.success)
     async def post(self, interaction: discord.Interaction, button: discord.ui.Button[Any]) -> None:
         download = self._release(cancel=False)
         await interaction.response.edit_message(content="Posting...", view=None)
-        posted = download is not None and await self.cog.post_clip(
-            interaction.user, download, self.phrase
-        )
+        try:
+            posted = download is not None and await self.cog.post_clip(
+                interaction.user, download, self.phrase
+            )
+        except Exception:
+            log.exception("/%s could not post clip %s", COMMAND_NAME, self.clip_id)
+            await interaction.edit_original_response(
+                content="Couldn't post it. Try again in a bit."
+            )
+            return
         await interaction.edit_original_response(
             content="Posted." if posted else "Couldn't post it: the clip seems to be gone."
         )
@@ -195,14 +209,19 @@ class FindTheClimp(commands.Cog):
         timings = Timings()
         await interaction.response.defer(ephemeral=True, thinking=True)
         timings.mark("defer")
-        if not search.isdigit():
+        clip_id = parse_int(search)
+        if clip_id is None or clip_id < 0:
             await interaction.edit_original_response(
                 content="Please wait for the autocomplete options!"
             )
             return
-        clip_id = int(search)
-        clip = await self._live_clip(clip_id, timings)
-        url = await self._link(clip, timings) if clip else None
+        try:
+            clip = await self._live_clip(clip_id, timings)
+            url = await self._link(clip, timings) if clip else None
+        except Exception:
+            log.exception("/%s lookup of clip %s failed", COMMAND_NAME, clip_id)
+            await interaction.edit_original_response(content="Something went wrong.")
+            return
         if clip is None or url is None:
             await interaction.edit_original_response(content="Something went wrong.")
             log.info("/%s clip %s not found: %s", COMMAND_NAME, clip_id, timings)
@@ -217,7 +236,7 @@ class FindTheClimp(commands.Cog):
             phrase=self.search_cache.get(interaction.user.id, clip_id),
             download=download,
         )
-        await interaction.edit_original_response(content=url, view=view)
+        view.message = await interaction.edit_original_response(content=url, view=view)
         timings.mark("preview")
         log.info("/%s preview of clip %s: %s", COMMAND_NAME, clip_id, timings)
 
@@ -268,20 +287,10 @@ class FindTheClimp(commands.Cog):
 
     async def _fresh_link(self, clip: Clip, timings: Timings) -> str | None:
         """A newly signed link for the clip, from its Discord message (None if it's gone)."""
-        channel = self.bot.get_channel(clip.channel_id)
-        if channel is None:
+        found = await fetch_clip_message(self.bot, clip, on_fetched=lambda: timings.mark("fetch"))
+        if found is None:
             return None
-        try:
-            message = await channel.fetch_message(clip.message_id)  # type: ignore[union-attr]
-        except discord.NotFound:
-            async with self.bot.db.session() as session:
-                await mark_messages_deleted(session, [clip.message_id])
-            return None
-        finally:
-            timings.mark("fetch")
-        attachment = next((a for a in message.attachments if a.id == clip.attachment_id), None)
-        if attachment is None:
-            return None
+        _, attachment = found
         if attachment.url != clip.url:
             async with self.bot.db.session() as session:
                 await set_clip_url(session, clip.id, attachment.url)

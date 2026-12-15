@@ -27,9 +27,24 @@ _URL_RE = re.compile(
 )
 
 
+# What ends a sentence or wraps a link in Discord markdown, rather than being part of the URL.
+_TRAILING = ")|,.!?;:'\"*]"
+
+
+def _trim_url(rest: str) -> str:
+    """Drop trailing punctuation and markdown. A ")" stays if the URL has a matching "("."""
+    while rest and rest[-1] in _TRAILING:
+        if rest[-1] == ")" and rest.count("(") >= rest.count(")"):
+            break
+        rest = rest[:-1]
+    return rest
+
+
 def rewrite_recipe_urls(content: str) -> list[str]:
     """Return a nyetcook.ing link for each recipe URL in `content`, in order, without repeats."""
-    urls = [f"https://{PROXY_PREFIX}{host}{rest}" for host, rest in _URL_RE.findall(content)]
+    urls = [
+        f"https://{PROXY_PREFIX}{host}{_trim_url(rest)}" for host, rest in _URL_RE.findall(content)
+    ]
     return list(dict.fromkeys(urls))
 
 

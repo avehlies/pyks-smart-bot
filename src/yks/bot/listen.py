@@ -38,7 +38,11 @@ def select_episode(
     if action == "random":
         return Selection((rng or random).choice(episodes))
     if number > 0:
-        found = next((ep for ep in episodes if f" {number}:" in ep.title), None)
+        # " 3:" also matches "Episode 301: Toy Story 3: ...", so only fall back to it for titles
+        # that carry no episode number of their own.
+        found = feed.find_episode(number) or next(
+            (ep for ep in episodes if ep.number is None and f" {number}:" in ep.title), None
+        )
         return Selection(found, number)
     return Selection(episodes[0])
 

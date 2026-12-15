@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import signal
 from typing import Any
 
 from yks.bot.client import YKSBot
@@ -24,7 +25,26 @@ def _log_unhandled(loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> 
 
 
 async def run(settings: Settings) -> None:
-    asyncio.get_running_loop().set_exception_handler(_log_unhandled)
+    loop = asyncio.get_running_loop()
+    loop.set_exception_handler(_log_unhandled)
+    # The bot is PID 1 in Docker, which ignores SIGTERM unless the process handles it. Cancelling
+    # this task unwinds the `finally` blocks below, so everything is closed before exiting.
+    main_task = asyncio.current_task()
+    assert main_task is not None
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        with contextlib.suppress(NotImplementedError):  # not available on Windows
+            loop.add_signal_handler(sig, main_task.cancel)
+    try:
+        await _serve(settings)
+    except asyncio.CancelledError:
+        log.info("Shutting down.")
+    finally:
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            with contextlib.suppress(NotImplementedError):
+                loop.remove_signal_handler(sig)
+
+
+async def _serve(settings: Settings) -> None:
     db = Database(settings.database_url)
     try:
         await db.ping()

@@ -8,6 +8,7 @@ import logging
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any
 
 import discord
@@ -45,17 +46,32 @@ class FakeInteractionResponse:
 
 
 @dataclass
+class FakePreviewMessage:
+    """The message `edit_original_response` returns."""
+
+    edits: list[dict[str, Any]] = field(default_factory=list)
+    fail: bool = False
+
+    async def edit(self, **kwargs: Any) -> None:
+        if self.fail:
+            raise discord.HTTPException(SimpleNamespace(status=404, reason="Gone"), "Unknown")
+        self.edits.append(kwargs)
+
+
+@dataclass
 class FakeInteraction:
     user: FakeUser
     guild: FakeGuild
     response: FakeInteractionResponse = field(default_factory=FakeInteractionResponse)
     edits: list[dict[str, Any]] = field(default_factory=list)
+    message: FakePreviewMessage = field(default_factory=FakePreviewMessage)
 
-    async def edit_original_response(self, **kwargs: Any) -> None:
+    async def edit_original_response(self, **kwargs: Any) -> FakePreviewMessage:
         for file in kwargs.get("attachments", []):
             kwargs.setdefault("file_bytes", []).append(file.fp.read())
             file.close()
         self.edits.append(kwargs)
+        return self.message
 
 
 @pytest.fixture
@@ -324,13 +340,34 @@ async def test_command_previews_privately_as_a_link(
     assert cdn.requests == [attachment.url]
 
 
-@pytest.mark.parametrize("value", ["-", "jetpack"])
+@pytest.mark.parametrize("value", ["-", "jetpack", "-5", "²", "9" * 30])
 async def test_command_needs_an_autocomplete_choice(
     bot: YKSBot, guild: FakeGuild, value: str
 ) -> None:
     interaction = FakeInteraction(user=FakeUser(), guild=guild)
     await cog(bot).findtheclimp.callback(cog(bot), interaction, value)
     assert interaction.edits == [{"content": "Please wait for the autocomplete options!"}]
+
+
+async def test_command_lookup_error_is_reported(
+    bot: YKSBot,
+    db: Database,
+    clip_channel: FakeChannel,
+    guild: FakeGuild,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    clip_id, _ = await add_transcribed(db, clip_channel, "jetpack")
+
+    async def fail(*args: Any) -> None:
+        raise discord.HTTPException(SimpleNamespace(status=500, reason="x"), "Discord is down")
+
+    monkeypatch.setattr(cog(bot), "_link", fail)
+    interaction = FakeInteraction(user=FakeUser(), guild=guild)
+    with caplog.at_level(logging.ERROR):
+        await cog(bot).findtheclimp.callback(cog(bot), interaction, str(clip_id))
+    assert interaction.edits == [{"content": "Something went wrong."}]
+    assert any(f"clip {clip_id}" in r.getMessage() and r.exc_info for r in caplog.records)
 
 
 async def test_command_with_deleted_clip(
@@ -366,6 +403,65 @@ async def test_post_it_button(
     assert posted.file_bytes == [b"jet"]
     assert cog(bot).search_cache.get(user.id, clip_id) is None
     assert view.download is None  # the view lets go of the file
+
+
+async def test_post_it_failure_is_reported(
+    bot: YKSBot,
+    db: Database,
+    clip_channel: FakeChannel,
+    guild: FakeGuild,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    clip_id, _ = await add_transcribed(db, clip_channel, "jetpack")
+    user = FakeUser()
+    interaction = await preview(bot, guild, clip_id, user)
+
+    async def fail(*args: Any) -> bool:
+        raise discord.Forbidden(SimpleNamespace(status=403, reason="x"), "Missing Permissions")
+
+    monkeypatch.setattr(cog(bot), "post_clip", fail)
+    with caplog.at_level(logging.ERROR):
+        click = await click_post(interaction.edits[0]["view"], user, guild)
+    assert click.response.edits == [{"content": "Posting...", "view": None}]
+    assert click.edits == [{"content": "Couldn't post it. Try again in a bit."}]
+    assert any(r.exc_info for r in caplog.records)
+
+
+async def test_timeout_removes_the_buttons(
+    bot: YKSBot, db: Database, clip_channel: FakeChannel, guild: FakeGuild
+) -> None:
+    clip_id, _ = await add_transcribed(db, clip_channel, "jetpack")
+    interaction = await preview(bot, guild, clip_id, FakeUser())
+    view: PostClipView = interaction.edits[0]["view"]
+    assert view.message is interaction.message
+    await view.on_timeout()
+    assert interaction.message.edits == [{"view": None}]
+    assert view.download is None
+
+    interaction.message.fail = True  # the message is gone: nothing to edit, and no error
+    await view.on_timeout()
+    await PostClipView(  # a view whose preview was never shown
+        cog(bot),
+        requester_id=1,
+        clip_id=1,
+        phrase=None,
+        download=asyncio.create_task(asyncio.sleep(0)),
+    ).on_timeout()
+
+
+async def test_blocked_users_are_refused(
+    bot: YKSBot, db: Database, clip_channel: FakeChannel, guild: FakeGuild
+) -> None:
+    clip_id, _ = await add_transcribed(db, clip_channel, "jetpack")
+    user = FakeUser()
+    interaction = await preview(bot, guild, clip_id, user)
+    view: PostClipView = interaction.edits[0]["view"]
+    bot.settings.blocked_user_ids = frozenset({user.id})
+    assert not await view.interaction_check(FakeInteraction(user=user, guild=guild))
+    # Slash commands and autocomplete both go through the tree's check.
+    assert not await bot.tree.interaction_check(FakeInteraction(user=user, guild=guild))  # type: ignore[arg-type]
+    assert await bot.tree.interaction_check(FakeInteraction(user=FakeUser(), guild=guild))  # type: ignore[arg-type]
 
 
 async def test_post_it_uses_the_finished_background_download(

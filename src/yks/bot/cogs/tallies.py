@@ -63,6 +63,23 @@ class Tallies(commands.Cog):
     async def on_raw_reaction_remove(self, payload: discord.RawReactionActionEvent) -> None:
         await self.refresh_tally(payload)
 
+    @commands.Cog.listener()
+    async def on_raw_reaction_clear(self, payload: discord.RawReactionClearEvent) -> None:
+        await self._forget_tally(payload.channel_id, payload.message_id)
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_clear_emoji(
+        self, payload: discord.RawReactionClearEmojiEvent
+    ) -> None:
+        if payload.emoji.name == THIS_EMOJI:
+            await self._forget_tally(payload.channel_id, payload.message_id)
+
+    async def _forget_tally(self, channel_id: int, message_id: int) -> None:
+        """All :this: reactions were cleared, so the message has no tally any more."""
+        if self._kind_for_channel(channel_id) is not None:
+            async with self.bot.db.session() as session:
+                await delete_tally(session, message_id)
+
     def _kind_for_channel(self, channel_id: int) -> TallyKind | None:
         settings = self.bot.settings
         if settings.yks_mailbag_channel_id and channel_id == settings.yks_mailbag_channel_id:
@@ -135,12 +152,19 @@ class Tallies(commands.Cog):
 
     @tasks.loop(time=time(hour=9, tzinfo=UTC))  # once a day; also runs once at startup
     async def prune_mailbag(self) -> None:
-        await self.prune_old_mailbag()
+        await self._prune_safely()
 
     @prune_mailbag.before_loop
     async def _before_prune(self) -> None:
         await self.bot.wait_until_ready()
-        await self.prune_old_mailbag()
+        await self._prune_safely()
+
+    async def _prune_safely(self) -> None:
+        # An error here must not end the loop: it would never prune again.
+        try:
+            await self.prune_old_mailbag()
+        except Exception:
+            log.exception("Pruning old mailbag tallies failed")
 
     async def prune_old_mailbag(self) -> int:
         cutoff = datetime.now(UTC) - MAILBAG_WINDOW

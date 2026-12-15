@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from yks.bot.client import YKSBot
+from yks.bot.clip_messages import fetch_clip_message
 from yks.bot.media import guess_media_type, is_audio_or_video
 from yks.config import Settings
 from yks.db import Clip, ClipStatus, Database
@@ -172,6 +175,47 @@ async def test_clip_skips_deleted_messages(
         assert [s.kwargs["forward"] for s in general.sent] == [kept]
 
 
+async def test_clip_skips_clips_in_unknown_channels(
+    bot: YKSBot, db: Database, clip_channel: FakeChannel, general: FakeChannel
+) -> None:
+    lost = clip_channel.post(attachments=[FakeAttachment("lost.mp4")])
+    kept = clip_channel.post(attachments=[FakeAttachment("kept.mp4")])
+    await cog(bot).record([lost, kept])
+    async with db.session() as session:
+        await session.execute(update(Clip).where(Clip.message_id == lost.id).values(channel_id=1))
+    for _ in range(4):
+        general.sent.clear()
+        await say(bot, general, "!clip", FakeUser())
+        assert [s.kwargs["forward"] for s in general.sent] == [kept]
+
+
+async def test_fetch_clip_message(bot: YKSBot, db: Database, clip_channel: FakeChannel) -> None:
+    attachment = FakeAttachment("a.mp4")
+    message = clip_channel.post(attachments=[attachment])
+    await cog(bot).record([message])
+    (clip,) = await stored(db)
+    fetched: list[bool] = []
+
+    def on_fetched() -> None:
+        fetched.append(True)
+
+    assert await fetch_clip_message(bot, clip, on_fetched=on_fetched) == (message, attachment)
+    assert fetched == [True]
+
+    message.attachments.clear()  # the attachment was removed from the message
+    assert await fetch_clip_message(bot, clip) is None
+    assert not (await stored(db))[0].deleted
+
+    del clip_channel.stored[message.id]  # the message was deleted: remembered in the database
+    assert await fetch_clip_message(bot, clip, on_fetched=on_fetched) is None
+    assert fetched == [True, True]  # also reported when the fetch failed
+    assert (await stored(db))[0].deleted
+
+    clip.channel_id = 1  # a channel the bot doesn't know
+    assert await fetch_clip_message(bot, clip, on_fetched=on_fetched) is None
+    assert fetched == [True, True]
+
+
 async def test_random_clip_picks_live_clips_uniformly(db: Database) -> None:
     import random
 
@@ -220,6 +264,22 @@ async def test_backfill_records_history_once(
     assert await cog(bot).backfill(batch_size=40) == 50
     assert await cog(bot).backfill() == 0
     assert len(await stored(db)) == 50
+
+
+async def test_failed_startup_backfill_is_logged(
+    bot: YKSBot, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def fail(batch_size: int = 100) -> int:
+        raise RuntimeError("history unavailable")
+
+    monkeypatch.setattr(cog(bot), "backfill", fail)
+    with caplog.at_level(logging.ERROR):
+        assert cog(bot).start_backfill()
+        await asyncio.wait({cog(bot)._backfill})
+        await asyncio.sleep(0)  # the done callback
+    (record,) = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert "backfill failed" in record.getMessage()
+    assert "history unavailable" in str(record.exc_info[1])
 
 
 async def test_backfill_command_is_owner_only(
