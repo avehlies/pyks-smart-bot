@@ -14,6 +14,7 @@ import discord
 from discord.ext import commands
 
 from yks.bot.checks import MINUTE, user_cooldown
+from yks.bot.clip_messages import fetch_clip_message
 from yks.bot.media import attachment_payload, is_audio_or_video
 from yks.db.clips import NewClip, mark_messages_deleted, random_clip, record_clips
 
@@ -114,20 +115,10 @@ class Clips(commands.Cog):
                 picked = await random_clip(session)
             if picked is None:
                 return
-            channel = self.bot.get_channel(picked.channel_id)
-            if channel is None:
-                return
-            try:
-                message = await channel.fetch_message(picked.message_id)  # type: ignore[union-attr]
-            except discord.NotFound:
-                async with self.bot.db.session() as session:
-                    await mark_messages_deleted(session, [picked.message_id])
+            found = await fetch_clip_message(self.bot, picked)
+            if found is None:  # deleted, or its channel or attachment is gone: pick another
                 continue
-            attachment = next(
-                (a for a in message.attachments if a.id == picked.attachment_id), None
-            )
-            if attachment is None:  # the attachment was removed from the message
-                continue
+            message, attachment = found
             if await self._forward(message, ctx.channel):
                 return
             await ctx.send(**await attachment_payload(attachment, ctx.guild))
@@ -155,7 +146,14 @@ class Clips(commands.Cog):
         if self._backfill is not None and not self._backfill.done():
             return False
         self._backfill = asyncio.create_task(self.backfill())
+        self._backfill.add_done_callback(self._log_backfill_failure)
         return True
+
+    @staticmethod
+    def _log_backfill_failure(task: asyncio.Task[int]) -> None:
+        # Nothing else awaits a backfill that started at startup, so its error would be silent.
+        if not task.cancelled() and (error := task.exception()) is not None:
+            log.error("Clip backfill failed", exc_info=error)
 
     async def backfill(self, batch_size: int = 100) -> int:
         """Walk the whole clip channel history and record any clips that were missed."""

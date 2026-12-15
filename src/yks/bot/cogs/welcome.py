@@ -98,33 +98,45 @@ class Welcome(commands.Cog):
     async def on_member_join(self, member: discord.Member) -> None:
         await self.welcome(member)
 
-    async def welcome(self, member: discord.Member) -> bool:
-        """Post the welcome image for a member, once per guild. Returns True if posted."""
+    async def welcome(self, member: discord.Member, *, force: bool = False) -> bool:
+        """Post the welcome image for a member, once per guild. Returns True if posted.
+
+        `force` welcomes someone who already was (for testing). If posting fails, a member who
+        was marked welcomed by this call is unmarked, so rejoining tries again.
+        """
         guild = member.guild
         channel = guild.system_channel
-        async with self.bot.db.session() as session:
-            if await guilds.is_welcome_disabled(session, guild.id):
-                return False
-            if not await guilds.mark_welcomed(session, guild.id, member.id):
-                log.info("Already welcomed %s in %s; skipping.", member.id, guild.id)
-                return False
         if channel is None:
             log.info("Guild %s has no system channel; not welcoming %s.", guild.id, member.id)
             return False
+        async with self.bot.db.session() as session:
+            if await guilds.is_welcome_disabled(session, guild.id):
+                return False
+            newly_marked = await guilds.mark_welcomed(session, guild.id, member.id)
+        if not newly_marked and not force:
+            log.info("Already welcomed %s in %s; skipping.", member.id, guild.id)
+            return False
 
-        avatar = await member.display_avatar.replace(format="png", size=256).read()
-        assets = self.bot.settings.assets_dir
-        image = await asyncio.to_thread(
-            render_welcome_image,
-            member.display_name,
-            avatar,
-            background_path=assets / "jf-blessing.png",
-            font_path=assets / "fonts" / "DejaVuSans.ttf",
-        )
-        await channel.send(
-            content=f"Welcome, {member.mention}! {random.choice(WELCOME_GREETINGS)}",
-            file=discord.File(io.BytesIO(image), filename="welcome-image.png"),
-        )
+        try:
+            avatar = await member.display_avatar.replace(format="png", size=256).read()
+            assets = self.bot.settings.assets_dir
+            image = await asyncio.to_thread(
+                render_welcome_image,
+                member.display_name,
+                avatar,
+                background_path=assets / "jf-blessing.png",
+                font_path=assets / "fonts" / "DejaVuSans.ttf",
+            )
+            await channel.send(
+                content=f"Welcome, {member.mention}! {random.choice(WELCOME_GREETINGS)}",
+                file=discord.File(io.BytesIO(image), filename="welcome-image.png"),
+            )
+        except (Exception, asyncio.CancelledError):
+            log.exception("Could not welcome %s in %s", member.id, guild.id)
+            if newly_marked:
+                async with self.bot.db.session() as session:
+                    await guilds.unmark_welcomed(session, guild.id, member.id)
+            raise
         return True
 
     # --- !welcome -------------------------------------------------------------------------------
@@ -184,7 +196,7 @@ class Welcome(commands.Cog):
                 member = await guild.fetch_member(member_id)
             except discord.HTTPException:
                 return
-        await self.welcome(member)
+        await self.welcome(member, force=True)
 
 
 async def setup(bot: YKSBot) -> None:

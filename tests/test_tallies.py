@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -111,6 +112,34 @@ async def test_mailbag_reactions_track_the_real_count(
     assert await tallies(db, TallyKind.MAILBAG, guild) == [(letter.id, 4)]
     await cog(bot).on_raw_reaction_remove(react(letter, 0))
     assert await tallies(db, TallyKind.MAILBAG, guild) == []
+
+
+async def test_clearing_reactions_drops_the_tally(
+    bot: YKSBot, db: Database, guild: FakeGuild, mailbag: FakeChannel, general: FakeChannel
+) -> None:
+    first, second, third, other = (mailbag.post(text) for text in ("a", "b", "c", "d"))
+    for letter in (first, second, third):
+        await cog(bot).on_raw_reaction_add(react(letter, 2))
+    await cog(bot).on_raw_reaction_add(react(other, 3, emoji="thumbsup"))  # not tallied
+
+    def cleared(message: FakeMessage, emoji: str | None = None) -> SimpleNamespace:
+        # (what discord.py dispatches for "all reactions removed" and "all of one emoji removed")
+        payload = SimpleNamespace(
+            guild_id=guild.id, channel_id=message.channel.id, message_id=message.id
+        )
+        if emoji is not None:
+            payload.emoji = SimpleNamespace(name=emoji)
+        return payload
+
+    await cog(bot).on_raw_reaction_clear(cleared(first))
+    assert {m for m, _ in await tallies(db, TallyKind.MAILBAG, guild)} == {second.id, third.id}
+    await cog(bot).on_raw_reaction_clear_emoji(cleared(second, "thumbsup"))  # another emoji
+    assert len(await tallies(db, TallyKind.MAILBAG, guild)) == 2
+    await cog(bot).on_raw_reaction_clear_emoji(cleared(second, "this"))
+    assert [m for m, _ in await tallies(db, TallyKind.MAILBAG, guild)] == [third.id]
+    # Messages elsewhere are none of its business.
+    await cog(bot).on_raw_reaction_clear(cleared(general.post("hi")))
+    assert [m for m, _ in await tallies(db, TallyKind.MAILBAG, guild)] == [third.id]
 
 
 async def test_ignored_reactions(
@@ -255,6 +284,23 @@ async def test_topks_empty_says_nothing(bot: YKSBot, general: FakeChannel) -> No
 
 
 # --- cleanup --------------------------------------------------------------------------------
+
+
+async def test_prune_errors_do_not_end_the_loop(
+    bot: YKSBot, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def fail() -> int:
+        raise ConnectionError("database restarting")
+
+    async def ready() -> None:
+        pass
+
+    monkeypatch.setattr(cog(bot), "prune_old_mailbag", fail)
+    monkeypatch.setattr(bot, "wait_until_ready", ready)
+    with caplog.at_level(logging.ERROR):
+        await cog(bot).prune_mailbag.coro(cog(bot))  # the daily run
+        await cog(bot)._before_prune()  # the run at startup
+    assert len([r for r in caplog.records if r.exc_info]) == 2
 
 
 async def test_prune_removes_only_old_mailbag_tallies(

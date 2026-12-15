@@ -292,7 +292,7 @@ Database migrations run automatically through the `migrate` service before the b
 | The clip worker logs `AUTH_TOKEN is not set` | `.env` is missing the token, or isn't next to `docker-compose.yml`. |
 | Many clips fail with `Discord API error … HTTP 403` | The bot can't read the clip channel. It needs **View Channel** and **Read Message History** there. |
 | The clip worker can't download the model | The server can't reach `huggingface.co`. Allow it, at least for the first start; after that the model is cached in the `whisper-models` volume. |
-| The new episode wasn't announced | No `!rssChannel` is set (check `SELECT * FROM guild_settings;`), the feed URLs are wrong, or the episode came out while the bot was offline. The watcher only announces changes it sees while running. |
+| The new episode wasn't announced | No `!rssChannel` is set (check `SELECT * FROM guild_settings;`), the feed URLs are wrong, or the episode was more than 7 days old when the bot first saw it. `SELECT * FROM episode_announcements ORDER BY created_at DESC LIMIT 10;` shows what was queued: `message_id` is set once it's posted. With `claimed_at` empty it's still waiting (retried every 5 minutes for 24 hours; the bot's log says why). With `claimed_at` set but no `message_id`, Discord failed mid-post, and it isn't retried because it may have gone out. A numbered episode that reaches Patreon before the main feed is held for up to 24 hours. |
 | `!listen` says `Failed to join the voice channel` | The bot is missing Connect/Speak in that channel, or voice traffic is blocked. Voice uses UDP to Discord's voice servers, so the server must allow outbound UDP. |
 
 To get help, include `docker compose ps -a` and the last 100 lines of `docker compose logs <service>`.

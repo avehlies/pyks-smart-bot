@@ -47,6 +47,8 @@ pyks-smart-bot/
 | Table | Columns | Replaces |
 | --- | --- | --- |
 | `guild_settings` | `guild_id` PK, `welcome_disabled` bool, `rss_channel_id` bigint null | settings `welcomeMsgDisabled`, `rssChannel` (stored the whole channel as JSON) |
+| `seen_episodes` | (`feed`, `episode_key`) PK, `title`, `first_seen_at` | (new) replaces comparing the latest title |
+| `episode_announcements` | (`feed`, `episode_key`, `guild_id`) PK, `created_at`, `claimed_at`, `message_id` | (new) announcements waiting to be posted, or posted |
 | `welcomed_members` | (`guild_id`, `user_id`) PK, `welcomed_at` | `welcomedMembers` array |
 | `bot_state` | `key` PK, `value` text | `latestMainEpTitle`, `latestBonusEpTitle`, `latestEpNum` (stored under the bot's user ID) |
 | `best_episode_votes` | (`guild_id`, `user_id`) PK, `episode` int, `voted_at` | `bestEpByUser` + `bestEpTotals` (totals are now a `GROUP BY`) |
@@ -79,7 +81,7 @@ Each phase ends with something runnable that can be tested on a test guild befor
 ### Phase 3 — Podcast feeds ✅
 - `yks/feeds.py`: `httpx` + `feedparser`, parsed into `Feed`/`Episode` objects, with a 15 s cache per URL (concurrent requests share one download). The TS bot re-downloaded both feeds on every command.
 - `!latest [main|bonus|premium|patreon|both]` (aliases `!eps`, `!recent`), `!today`, `!best [episode]` (vote, change a vote, top 10 with random tie-breaks, the Episode 101 joke).
-- A watcher every hour: detects new main/bonus episodes, sets the "Listening to …" presence, and announces in each guild's RSS channel with the 1ohno/2they/3did/40another/yks reactions. Public episodes cross-posted to Patreon are announced once.
+- A watcher every hour: detects new main/bonus episodes, sets the "Listening to …" presence, and announces in each guild's RSS channel with the 1ohno/2they/3did/40another/yks reactions. Public episodes cross-posted to Patreon are announced once. Every episode seen is recorded, so each is announced once however the feed is edited, and posts Discord refuses are retried for 24 hours.
 
 ### Phase 4 — Reaction tallies ✅
 - `on_raw_reaction_add/remove` (raw events also cover uncached messages, replacing partials): `:this:` reactions in the mailbag channel, and on the bot's own kickstarter embeds (with a footer) in the kickstarter channel.

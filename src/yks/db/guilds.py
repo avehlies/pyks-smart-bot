@@ -6,7 +6,7 @@ admins toggling) can't race.
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,7 +27,10 @@ async def toggle_welcome(session: AsyncSession, guild_id: int) -> bool:
         .values(guild_id=guild_id, welcome_disabled=True)  # first toggle disables it
         .on_conflict_do_update(
             index_elements=[GuildSettings.guild_id],
-            set_={"welcome_disabled": ~GuildSettings.welcome_disabled},
+            set_={
+                "welcome_disabled": ~GuildSettings.welcome_disabled,
+                "updated_at": func.now(),
+            },
         )
         .returning(GuildSettings.welcome_disabled)
     )
@@ -40,12 +43,18 @@ async def get_rss_channel_id(session: AsyncSession, guild_id: int) -> int | None
     )
 
 
+async def guilds_with_rss_channel(session: AsyncSession) -> list[int]:
+    stmt = select(GuildSettings.guild_id).where(GuildSettings.rss_channel_id.is_not(None))
+    return list((await session.scalars(stmt.order_by(GuildSettings.guild_id))).all())
+
+
 async def set_rss_channel(session: AsyncSession, guild_id: int, channel_id: int | None) -> None:
     stmt = (
         insert(GuildSettings)
         .values(guild_id=guild_id, rss_channel_id=channel_id)
         .on_conflict_do_update(
-            index_elements=[GuildSettings.guild_id], set_={"rss_channel_id": channel_id}
+            index_elements=[GuildSettings.guild_id],
+            set_={"rss_channel_id": channel_id, "updated_at": func.now()},
         )
     )
     await session.execute(stmt)
@@ -60,3 +69,12 @@ async def mark_welcomed(session: AsyncSession, guild_id: int, user_id: int) -> b
         .returning(WelcomedMember.user_id)
     )
     return (await session.scalar(stmt)) is not None
+
+
+async def unmark_welcomed(session: AsyncSession, guild_id: int, user_id: int) -> None:
+    """Undo `mark_welcomed`, after the welcome couldn't be posted."""
+    await session.execute(
+        delete(WelcomedMember).where(
+            WelcomedMember.guild_id == guild_id, WelcomedMember.user_id == user_id
+        )
+    )

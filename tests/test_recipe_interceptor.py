@@ -35,6 +35,24 @@ FOOD_CHANNEL_ID = 682325132127371341
         ("https://www.nytimes.com/2026/news.html", []),
         ("https://bonappetit.com.evil.example/recipe", []),
         ("cooking.nytimes.com with no scheme", []),
+        # Punctuation and markdown around a link aren't part of it.
+        (
+            "[recipe](https://bonappetit.com/recipe/soup)",
+            ["https://nyetcook.ing/bonappetit.com/recipe/soup"],
+        ),
+        (
+            "||https://bonappetit.com/recipe/soup||",
+            ["https://nyetcook.ing/bonappetit.com/recipe/soup"],
+        ),
+        ("**https://bonappetit.com/a**, yes", ["https://nyetcook.ing/bonappetit.com/a"]),
+        ("so good: https://bonappetit.com/a.", ["https://nyetcook.ing/bonappetit.com/a"]),
+        ("try https://bonappetit.com/a?!;:'\"]", ["https://nyetcook.ing/bonappetit.com/a"]),
+        ("(https://bonappetit.com/a)", ["https://nyetcook.ing/bonappetit.com/a"]),
+        # A ")" that closes a "(" in the URL stays; so does a trailing "/".
+        ("https://bonappetit.com/a_(b)", ["https://nyetcook.ing/bonappetit.com/a_(b)"]),
+        ("(https://bonappetit.com/a_(b))", ["https://nyetcook.ing/bonappetit.com/a_(b)"]),
+        ("https://bonappetit.com/recipes/", ["https://nyetcook.ing/bonappetit.com/recipes/"]),
+        ("https://bonappetit.com/", ["https://nyetcook.ing/bonappetit.com/"]),
     ],
 )
 def test_rewrite_recipe_urls(content: str, expected: list[str]) -> None:
