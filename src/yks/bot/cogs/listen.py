@@ -28,6 +28,7 @@ from yks.bot.listen import (
     short_time,
     title_fields,
 )
+from yks.bot.utils import FEED_UNAVAILABLE, parse_int
 from yks.feeds import Episode, FeedError
 
 if TYPE_CHECKING:
@@ -37,6 +38,7 @@ log = logging.getLogger(__name__)
 
 PAUSE, STOP, PLAY = "⏸", "⏹", "▶️"
 CONFIRM, CANCEL = "✅", "❌"
+STILL_DOWNLOADING = "Still downloading the episode."
 PROGRESS_EVERY = 10.0  # seconds between embed updates
 MIN_PLAYED_MS = 2000  # shorter than this counts as "failed to start"
 STOP_CONFIRM_TIMEOUT = 10.0
@@ -63,7 +65,7 @@ class ListenSession:
     now_playing: discord.Message | None = None
     status: discord.Message | None = None
     progress_task: asyncio.Task[None] | None = None
-    error: Exception | None = None
+    download: asyncio.Task[None] | None = None
     finished: asyncio.Event = field(default_factory=asyncio.Event)
 
     @property
@@ -78,7 +80,7 @@ class Listen(commands.Cog):
 
     async def cog_unload(self) -> None:
         for session in list(self.sessions.values()):
-            session.voice.stop()
+            await self._teardown(session)
 
     # Overridable in tests (real playback needs ffmpeg and a voice connection).
     def make_source(self, path: Path) -> discord.AudioSource:
@@ -118,27 +120,42 @@ class Listen(commands.Cog):
             await self.start(ctx, action, episode.strip())
             return
 
-        number = int(episode) if episode.strip().isdigit() else 0
-        voice = session.voice
+        number = parse_int(episode) or 0
+        downloading = session.source is None
         if action in ("random", "url"):
             await self.respond(session, "Stop the current episode first.")
         elif action == "play":
-            if voice.is_paused() and number == 0:
-                self.resume(session)
-                await self.respond(session, "Resuming.")
-            else:
+            if number != 0:
                 await self.respond(session, "Stop the current episode first.")
+            elif downloading:
+                await self.respond(session, STILL_DOWNLOADING)
+            else:
+                await self.resume(session)
         elif action == "pause":
-            if voice.is_playing():
-                voice.pause()
-                await self.respond(session, f"Paused at {short_time(session.position_ms)}.")
+            if downloading:
+                await self.respond(session, STILL_DOWNLOADING)
+            else:
+                await self.pause(session)
         elif action == "stop":
-            voice.stop()
+            if downloading:  # no player yet: cancel the download instead
+                await self._teardown(session)
+                await self.respond(session, "Stopped.")
+            else:
+                session.voice.stop()
         else:
             await self.respond(session, "Not a valid option for the command `!listen`.")
 
-    def resume(self, session: ListenSession) -> None:
-        session.voice.resume()
+    async def pause(self, session: ListenSession) -> None:
+        """Pause playback (used by the command and the reaction)."""
+        if session.voice.is_playing():
+            session.voice.pause()
+            await self.respond(session, f"Paused at {short_time(session.position_ms)}.")
+
+    async def resume(self, session: ListenSession) -> None:
+        """Resume playback (used by the command and the reaction)."""
+        if session.voice.is_paused():
+            session.voice.resume()
+            await self.respond(session, "Resuming.")
 
     # --- starting playback ----------------------------------------------------------------------
 
@@ -151,9 +168,12 @@ class Listen(commands.Cog):
         try:
             feed = await self.bot.feeds.get(self.bot.settings.main_feed_rss)
         except FeedError:
-            await ctx.send("Couldn't reach the podcast feed right now. Try again in a bit.")
+            await ctx.send(FEED_UNAVAILABLE)
             return None
-        number = int(arg) if arg.isdigit() else 0
+        number = parse_int(arg) or 0
+        if number < 0:
+            await ctx.send(f"Couldn't find episode {number}.")
+            return None
         selection = select_episode(feed, action=action, number=number)
         if selection.episode is None:
             await ctx.send(f"Couldn't find episode {selection.requested or number}.")
@@ -183,46 +203,83 @@ class Listen(commands.Cog):
             await ctx.send("Failed to join the voice channel")
             return
 
-        fd, name = tempfile.mkstemp(prefix=f"yks-listen-{secrets.token_hex(4)}-", suffix=".audio")
-        os.close(fd)
-        session = ListenSession(
-            guild_id=ctx.guild.id,
-            voice=voice,
-            text_channel=ctx.channel,
-            episode=episode,
-            duration_ms=parse_duration_ms(episode.duration),
-            temp_path=Path(name),
-        )
-        self.sessions[ctx.guild.id] = session
-
-        # Download first (instead of streaming) so pausing can't drop the connection.
-        with contextlib.suppress(discord.HTTPException):
-            await ctx.reply("Downloading episode...")
+        session: ListenSession | None = None
+        failure = "Could not start playback. Check bot logs."
         try:
-            await self._download(episode.audio_url, session.temp_path)
-        except Exception:
-            log.exception("Failed to download %s", episode.audio_url)
-            await ctx.send("Could not download audio. Check bot logs.")
-            await self._teardown(session)
-            return
+            fd, name = tempfile.mkstemp(
+                prefix=f"yks-listen-{secrets.token_hex(4)}-", suffix=".audio"
+            )
+            os.close(fd)
+            session = ListenSession(
+                guild_id=ctx.guild.id,
+                voice=voice,
+                text_channel=ctx.channel,
+                episode=episode,
+                duration_ms=parse_duration_ms(episode.duration),
+                temp_path=Path(name),
+            )
+            self.sessions[ctx.guild.id] = session
 
+            # Download first (instead of streaming) so pausing can't drop the connection. It's a
+            # task so `!listen stop` can cancel it.
+            session.download = asyncio.create_task(
+                self._download(episode.audio_url, session.temp_path)
+            )
+            with contextlib.suppress(discord.HTTPException):
+                await ctx.reply("Downloading episode...")
+            failure = "Could not download audio. Check bot logs."
+            try:
+                await session.download
+            except asyncio.CancelledError:
+                task = asyncio.current_task()
+                if session.finished.is_set() and (task is None or not task.cancelling()):
+                    return  # stopped by the user (or the cog unloading), who tore it down
+                raise
+            failure = "Could not start playback. Check bot logs."
+            if session.finished.is_set():  # stopped just as the download finished
+                return
+            self._play(session)
+            log.info("Playing %s in %s", episode.title, channel.name)
+            session.embed = self._embed(session, channel.name)
+            try:
+                session.now_playing = await ctx.send(embed=session.embed)
+                for emoji in (PAUSE, STOP, PLAY):
+                    await session.now_playing.add_reaction(emoji)
+            except discord.HTTPException:
+                log.warning("Could not post the Now playing message")
+            if not session.finished.is_set():
+                session.progress_task = asyncio.create_task(self._progress(session))
+        except asyncio.CancelledError:
+            await self._abort(voice, session)
+            raise
+        except Exception:
+            if session is not None and session.finished.is_set():
+                return  # torn down meanwhile (stopped); the error is moot
+            log.exception("Failed to play %s", episode.audio_url)
+            await self._abort(voice, session)
+            with contextlib.suppress(discord.HTTPException):
+                await ctx.send(failure)
+
+    def _play(self, session: ListenSession) -> None:
         loop = asyncio.get_running_loop()
         session.source = TrackedSource(self.make_source(session.temp_path))
 
         def after(error: Exception | None) -> None:  # called from the audio thread
             loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self._finished(session, error)))
 
-        voice.play(session.source, after=after)
-        log.info("Playing %s in %s", episode.title, channel.name)
-
-        session.embed = self._embed(session, channel.name)
         try:
-            session.now_playing = await ctx.send(embed=session.embed)
-            for emoji in (PAUSE, STOP, PLAY):
-                await session.now_playing.add_reaction(emoji)
-        except discord.HTTPException:
-            log.warning("Could not post the Now playing message")
-        session.progress_task = asyncio.create_task(self._progress(session))
+            session.voice.play(session.source, after=after)
+        except Exception:
+            session.source.cleanup()  # the player never took it over
+            raise
+
+    async def _abort(self, voice: discord.VoiceClient, session: ListenSession | None) -> None:
+        """Clean up after `start` failed or was cancelled."""
+        if session is None:  # failed before the session existed
+            with contextlib.suppress(Exception):
+                await voice.disconnect(force=True)
+            return
+        await self._teardown(session)
 
     async def _download(self, url: str, path: Path) -> None:
         async with self.bot.http_client.stream("GET", url, timeout=60.0) as response:
@@ -283,9 +340,17 @@ class Listen(commands.Cog):
         await self._teardown(session)
 
     async def _teardown(self, session: ListenSession) -> None:
+        """End a session: stop the download, leave voice and delete the file. Safe to repeat."""
         session.finished.set()
         if session.progress_task is not None:
             session.progress_task.cancel()
+        download = session.download
+        if download is not None and download is not asyncio.current_task():
+            if not download.done():
+                download.cancel()
+                await asyncio.wait({download})  # let it close the file before it's deleted
+            if not download.cancelled():
+                download.exception()  # mark it retrieved
         with contextlib.suppress(Exception):
             await session.voice.disconnect(force=True)
         with contextlib.suppress(OSError):
@@ -296,25 +361,37 @@ class Listen(commands.Cog):
     # --- reaction controls ----------------------------------------------------------------------
 
     @commands.Cog.listener()
-    async def on_reaction_add(self, reaction: discord.Reaction, user: discord.abc.User) -> None:
-        if user.bot:
+    async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent) -> None:
+        # Raw: the "Now playing" message can fall out of the message cache in a long episode.
+        user = payload.member
+        if user is None or self.bot.is_ignored(user):
             return
-        message = reaction.message
-        session = self.sessions.get(message.guild.id) if message.guild else None
-        if session is None or session.now_playing is None or message.id != session.now_playing.id:
+        if self.bot.user is not None and payload.user_id == self.bot.user.id:
             return
-        key = _emoji_key(reaction.emoji)
-        if key == _emoji_key(PLAY) and session.voice.is_paused():
-            self.resume(session)
-            await self.respond(session, "Resuming.")
-        elif key == _emoji_key(PAUSE) and session.voice.is_playing():
-            session.voice.pause()
-            await self.respond(session, f"Paused at {short_time(session.position_ms)}.")
-        elif key == _emoji_key(STOP) and (session.voice.is_playing() or session.voice.is_paused()):
-            if await self._confirm_stop(message.channel, user):
-                with contextlib.suppress(discord.HTTPException):
-                    await message.reply(f"Stopped by {user.mention}")
-                session.voice.stop()
+        session = self.sessions.get(payload.guild_id) if payload.guild_id else None
+        if session is None or session.now_playing is None:
+            return
+        if payload.message_id != session.now_playing.id:
+            return
+        key = _emoji_key(payload.emoji)
+        if key == _emoji_key(PLAY):
+            await self.resume(session)
+        elif key == _emoji_key(PAUSE):
+            await self.pause(session)
+        elif key == _emoji_key(STOP):
+            await self._stop_confirmed(session, user)
+
+    async def _stop_confirmed(self, session: ListenSession, user: discord.abc.User) -> None:
+        voice, message = session.voice, session.now_playing
+        if message is None or not (voice.is_playing() or voice.is_paused()):
+            return
+        if not await self._confirm_stop(message.channel, user):
+            return
+        if self.sessions.get(session.guild_id) is not session:
+            return  # it ended while waiting
+        with contextlib.suppress(discord.HTTPException):
+            await message.reply(f"Stopped by {user.mention}")
+        voice.stop()
 
     async def _confirm_stop(self, channel: Any, user: discord.abc.User) -> bool:
         prompt = await channel.send("Are you sure you want to stop?")

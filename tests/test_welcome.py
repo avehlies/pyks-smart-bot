@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import io
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
 
 import discord
 import pytest
@@ -100,9 +103,72 @@ async def test_member_join_respects_toggle(bot: YKSBot, guild: FakeGuild, db: Da
     assert guild.system_channel.sent == []
 
 
-async def test_member_join_without_system_channel(bot: YKSBot) -> None:
+async def test_member_join_without_system_channel(bot: YKSBot, db: Database) -> None:
     guild = FakeGuild()
-    assert await welcome_cog(bot).welcome(FakeMember(guild=guild)) is False
+    member = FakeMember(guild=guild)
+    assert await welcome_cog(bot).welcome(member) is False
+    async with db.session() as session:  # not marked: they'll be welcomed once there is a channel
+        assert await guilds.mark_welcomed(session, guild.id, member.id) is True
+
+
+class BrokenAvatar(FakeAsset):
+    async def read(self) -> bytes:
+        raise discord.HTTPException(SimpleNamespace(status=500, reason="x"), "CDN down")
+
+
+@pytest.mark.parametrize("failure", ["avatar", "render", "send"])
+async def test_failed_welcome_is_retried_on_rejoin(
+    bot: YKSBot, guild: FakeGuild, failure: str
+) -> None:
+    member = FakeMember(guild=guild)
+    patches = {
+        "avatar": patch.object(member, "display_avatar", BrokenAvatar()),
+        "render": patch("yks.bot.cogs.welcome.render_welcome_image", boom),
+        "send": patch.object(guild.system_channel, "send", boom),
+    }
+    with patches[failure], pytest.raises((discord.HTTPException, RuntimeError)):
+        await welcome_cog(bot).on_member_join(member)
+    await welcome_cog(bot).on_member_join(member)  # a rejoin tries again
+    assert len(guild.system_channel.sent) == 1
+
+
+def boom(*args: Any, **kwargs: Any) -> Any:
+    raise RuntimeError("boom")
+
+
+async def test_force_welcomes_someone_already_welcomed(bot: YKSBot, guild: FakeGuild) -> None:
+    member = FakeMember(guild=guild)
+    assert await welcome_cog(bot).welcome(member) is True
+    assert await welcome_cog(bot).welcome(member) is False
+    assert await welcome_cog(bot).welcome(member, force=True) is True
+    assert len(guild.system_channel.sent) == 2
+
+
+async def test_failed_forced_welcome_keeps_the_member_welcomed(
+    bot: YKSBot, guild: FakeGuild, db: Database
+) -> None:
+    member = FakeMember(guild=guild)
+    await welcome_cog(bot).welcome(member)
+    member.display_avatar = BrokenAvatar()
+    with pytest.raises(discord.HTTPException):
+        await welcome_cog(bot).welcome(member, force=True)
+    async with db.session() as session:
+        assert await guilds.mark_welcomed(session, guild.id, member.id) is False  # still marked
+    # ...but a forced welcome of someone new that fails leaves them unmarked.
+    newcomer = FakeMember(guild=guild, display_avatar=BrokenAvatar())
+    with pytest.raises(discord.HTTPException):
+        await welcome_cog(bot).welcome(newcomer, force=True)
+    async with db.session() as session:
+        assert await guilds.mark_welcomed(session, guild.id, newcomer.id) is True
+
+
+async def test_force_does_not_override_a_disabled_welcome(
+    bot: YKSBot, guild: FakeGuild, db: Database
+) -> None:
+    async with db.session() as session:
+        await guilds.toggle_welcome(session, guild.id)
+    assert await welcome_cog(bot).welcome(FakeMember(guild=guild), force=True) is False
+    assert guild.system_channel.sent == []
 
 
 # --- !welcome -------------------------------------------------------------------------------
@@ -210,5 +276,8 @@ async def test_newmember_is_owner_only_and_welcomes(
     assert guild.system_channel.sent == []
     await say(bot, channel, f"!newmember {member.id}", FakeUser(id=bot.settings.owner_id))
     assert len(guild.system_channel.sent) == 1
+    # It re-runs the welcome for someone who has already been welcomed, too.
+    await say(bot, channel, f"!newmember {member.id}", FakeUser(id=bot.settings.owner_id))
+    assert len(guild.system_channel.sent) == 2
     await say(bot, channel, "!newmember 123", FakeUser(id=bot.settings.owner_id))  # unknown
-    assert len(guild.system_channel.sent) == 1
+    assert len(guild.system_channel.sent) == 2

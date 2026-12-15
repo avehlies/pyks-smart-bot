@@ -13,6 +13,8 @@ import discord
 from discord.ext import commands, tasks
 
 from yks.bot.checks import HOUR, user_cooldown
+from yks.bot.episodes import MAIN_COLOR
+from yks.bot.utils import truncate
 from yks.db import ReactionTally, TallyKind
 from yks.db.tallies import delete_tally, prune_older_than, set_tally, top_tallies
 
@@ -22,7 +24,6 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 THIS_EMOJI = "this"
-GREEN = 0x83C133
 TOP_N = 10
 MAILBAG_WINDOW = timedelta(days=30)
 # Discord rejects an embed over 6000 characters in total, so ten full fields (1024 each) can't
@@ -32,11 +33,6 @@ FIELD_NAME_LIMIT = 80
 FIELD_VALUE_LIMIT = 500
 TITLE_ALLOWANCE = 100
 assert TOP_N * (FIELD_NAME_LIMIT + FIELD_VALUE_LIMIT) + TITLE_ALLOWANCE <= EMBED_LIMIT
-
-
-def ellipsis(text: str, limit: int = FIELD_VALUE_LIMIT) -> str:
-    """Like the `text-ellipsis` package: at most `limit` characters, ending in '...' if cut."""
-    return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
 def this_count(message: discord.Message) -> int:
@@ -66,6 +62,23 @@ class Tallies(commands.Cog):
     @commands.Cog.listener()
     async def on_raw_reaction_remove(self, payload: discord.RawReactionActionEvent) -> None:
         await self.refresh_tally(payload)
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_clear(self, payload: discord.RawReactionClearEvent) -> None:
+        await self._forget_tally(payload.channel_id, payload.message_id)
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_clear_emoji(
+        self, payload: discord.RawReactionClearEmojiEvent
+    ) -> None:
+        if payload.emoji.name == THIS_EMOJI:
+            await self._forget_tally(payload.channel_id, payload.message_id)
+
+    async def _forget_tally(self, channel_id: int, message_id: int) -> None:
+        """All :this: reactions were cleared, so the message has no tally any more."""
+        if self._kind_for_channel(channel_id) is not None:
+            async with self.bot.db.session() as session:
+                await delete_tally(session, message_id)
 
     def _kind_for_channel(self, channel_id: int) -> TallyKind | None:
         settings = self.bot.settings
@@ -139,12 +152,19 @@ class Tallies(commands.Cog):
 
     @tasks.loop(time=time(hour=9, tzinfo=UTC))  # once a day; also runs once at startup
     async def prune_mailbag(self) -> None:
-        await self.prune_old_mailbag()
+        await self._prune_safely()
 
     @prune_mailbag.before_loop
     async def _before_prune(self) -> None:
         await self.bot.wait_until_ready()
-        await self.prune_old_mailbag()
+        await self._prune_safely()
+
+    async def _prune_safely(self) -> None:
+        # An error here must not end the loop: it would never prune again.
+        try:
+            await self.prune_old_mailbag()
+        except Exception:
+            log.exception("Pruning old mailbag tallies failed")
 
     async def prune_old_mailbag(self) -> int:
         cutoff = datetime.now(UTC) - MAILBAG_WINDOW
@@ -191,16 +211,19 @@ class Tallies(commands.Cog):
         since = datetime.now(UTC) - MAILBAG_WINDOW
         async with self.bot.db.session() as session:
             candidates = await top_tallies(session, TallyKind.MAILBAG, ctx.guild.id, since=since)
-        embed = discord.Embed(color=GREEN, title="__Top Mailbag Messages (Last 30 Days)__\n")
+        embed = discord.Embed(color=MAIN_COLOR, title="__Top Mailbag Messages (Last 30 Days)__\n")
         async with aclosing(self._ranked_messages(candidates)) as messages:
             async for message in messages:
                 if self.bot.user and message.author.id == self.bot.user.id:
                     continue  # the bot's own posts don't count
                 embed.add_field(
-                    name=ellipsis(
+                    name=truncate(
                         f"{len(embed.fields) + 1}. From {message.author.name}", FIELD_NAME_LIMIT
                     ),
-                    value=ellipsis(f"[Jump to message]({message.jump_url})\n{message.content}"),
+                    value=truncate(
+                        f"[Jump to message]({message.jump_url})\n{message.content}",
+                        FIELD_VALUE_LIMIT,
+                    ),
                     inline=False,
                 )
                 if len(embed.fields) == TOP_N:
@@ -225,12 +248,13 @@ class Tallies(commands.Cog):
                 generated = message.embeds[0]
                 entries.append(
                     (
-                        ellipsis(
+                        truncate(
                             f"{len(entries) + 1}: {generated.title or 'Untitled'}",
                             FIELD_NAME_LIMIT,
                         ),
-                        ellipsis(
-                            f"[Jump to message]({message.jump_url})\n{generated.description or ''}"
+                        truncate(
+                            f"[Jump to message]({message.jump_url})\n{generated.description or ''}",
+                            FIELD_VALUE_LIMIT,
                         ),
                     )
                 )
@@ -238,7 +262,7 @@ class Tallies(commands.Cog):
                     break
         if not entries:
             return  # like the TS bot: nothing to show, no reply
-        embed = discord.Embed(color=GREEN, title=f"__Top {len(entries)} Kickstarters__\n")
+        embed = discord.Embed(color=MAIN_COLOR, title=f"__Top {len(entries)} Kickstarters__\n")
         for name, value in entries:
             embed.add_field(name=name, value=value, inline=False)
         await ctx.send(embed=embed)

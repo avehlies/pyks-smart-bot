@@ -4,6 +4,7 @@ import logging
 from typing import Any
 
 import discord
+from discord import app_commands
 from discord.ext import commands
 
 from yks.bot.checks import DefaultCooldown, GuildGate
@@ -38,6 +39,13 @@ def build_intents() -> discord.Intents:
     return intents
 
 
+class YKSCommandTree(app_commands.CommandTree[Any]):
+    """Slash commands and their autocomplete ignore blocked users, like prefix commands do."""
+
+    async def interaction_check(self, interaction: discord.Interaction[Any], /) -> bool:
+        return not self.client.is_blocked(interaction.user.id)
+
+
 class YKSBot(commands.Bot):
     def __init__(self, settings: Settings, db: Database) -> None:
         super().__init__(
@@ -46,6 +54,7 @@ class YKSBot(commands.Bot):
             intents=build_intents(),
             owner_id=settings.owner_id,
             help_command=None,  # replaced by the bot's own !help
+            tree_cls=YKSCommandTree,
             allowed_mentions=discord.AllowedMentions(everyone=False, roles=False),
         )
         self.settings = settings
@@ -58,7 +67,15 @@ class YKSBot(commands.Bot):
         self.add_check(self._not_blocked)
 
     async def _not_blocked(self, ctx: commands.Context[Any]) -> bool:
-        return ctx.author.id not in self.settings.blocked_user_ids
+        return not self.is_blocked(ctx.author.id)
+
+    def is_blocked(self, user_id: int) -> bool:
+        """Is this one of the users the bot ignores completely (BLOCKED_USER_IDS)?"""
+        return user_id in self.settings.blocked_user_ids
+
+    def is_ignored(self, user: discord.abc.User) -> bool:
+        """Should listeners skip this user: another bot, or a blocked user?"""
+        return user.bot or self.is_blocked(user.id)
 
     async def setup_hook(self) -> None:
         for extension in EXTENSIONS:
