@@ -17,7 +17,7 @@ class Triggers(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
-        if message.author.bot or message.author.id in self.bot.settings.blocked_user_ids:
+        if self.bot.is_ignored(message.author):
             return
         if not message.content:
             return

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +21,8 @@ async def set_state(session: AsyncSession, key: str, value: str) -> None:
     stmt = (
         insert(BotState)
         .values(key=key, value=value)
-        .on_conflict_do_update(index_elements=[BotState.key], set_={"value": value})
+        .on_conflict_do_update(
+            index_elements=[BotState.key], set_={"value": value, "updated_at": func.now()}
+        )
     )
     await session.execute(stmt)

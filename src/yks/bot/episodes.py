@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import discord
 
+from yks.bot.utils import truncate
 from yks.feeds import Episode, Feed, normalize_title
 
 MAIN_COLOR = 0x83C133
@@ -32,11 +33,6 @@ EMBEDS_PER_MESSAGE = 10
 CHARS_PER_MESSAGE = 6000
 
 
-def _clip(text: str, limit: int) -> str:
-    """Trim to a Discord field limit the way the TS bot did (`slice(0, limit - 4)...`)."""
-    return text if len(text) < limit else f"{text[: limit - 4].rstrip()}..."
-
-
 def latest_bonus_episode(bonus: Feed, main: Feed | None) -> Episode | None:
     """Newest bonus episode that isn't also in the main feed."""
     main_titles = main.titles() if main else set()
@@ -52,7 +48,7 @@ def main_latest_embed(main: Feed) -> discord.Embed | None:
     embed = discord.Embed(color=MAIN_COLOR, title=main.title or None)
     embed.set_thumbnail(url=MAIN_ART)
     embed.add_field(
-        name=_clip(episode.title, FIELD_NAME_LIMIT), value="\n".join(links), inline=False
+        name=truncate(episode.title, FIELD_NAME_LIMIT), value="\n".join(links), inline=False
     )
     return embed
 
@@ -64,7 +60,7 @@ def bonus_latest_embed(bonus: Feed, main: Feed | None) -> discord.Embed | None:
     embed = discord.Embed(color=BONUS_COLOR, title=bonus.title or None)
     embed.set_thumbnail(url=BONUS_ART)
     value = f"[Patreon]({episode.link})" if episode.link else "Patreon"
-    embed.add_field(name=_clip(episode.title, FIELD_NAME_LIMIT), value=value, inline=False)
+    embed.add_field(name=truncate(episode.title, FIELD_NAME_LIMIT), value=value, inline=False)
     return embed
 
 
@@ -111,8 +107,8 @@ def this_day_embed(item: DatedEpisode, tz: ZoneInfo) -> discord.Embed:
     thumbnail = BONUS_ART if item.is_bonus else (episode.image_url or MAIN_ART)
     embed.set_thumbnail(url=thumbnail)
     embed.add_field(
-        name=_clip(episode.title, FIELD_NAME_LIMIT),
-        value=_clip(episode.summary, FIELD_VALUE_LIMIT) or "No description.",
+        name=truncate(episode.title, FIELD_NAME_LIMIT),
+        value=truncate(episode.summary, FIELD_VALUE_LIMIT) or "No description.",
         inline=False,
     )
     link = episode.link or episode.audio_url

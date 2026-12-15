@@ -58,7 +58,15 @@ class YKSBot(commands.Bot):
         self.add_check(self._not_blocked)
 
     async def _not_blocked(self, ctx: commands.Context[Any]) -> bool:
-        return ctx.author.id not in self.settings.blocked_user_ids
+        return not self.is_blocked(ctx.author.id)
+
+    def is_blocked(self, user_id: int) -> bool:
+        """Is this one of the users the bot ignores completely (BLOCKED_USER_IDS)?"""
+        return user_id in self.settings.blocked_user_ids
+
+    def is_ignored(self, user: discord.abc.User) -> bool:
+        """Should listeners skip this user: another bot, or a blocked user?"""
+        return user.bot or self.is_blocked(user.id)
 
     async def setup_hook(self) -> None:
         for extension in EXTENSIONS:

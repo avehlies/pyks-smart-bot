@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 USER_AGENT = "YKS-Smart-Bot/2 (+https://github.com/avehlies/pyks-smart-bot)"
 
 # "Episode 123: ..." / "Ep 12: ..." (same alternatives as the TS bot).
-_EPISODE_NUMBER = re.compile(r"\b(?:Episode|Ep)\.? ?(\d+)", re.IGNORECASE)
+EPISODE_NUMBER = re.compile(r"\b(?:Episode|Ep)\.? ?(\d+)", re.IGNORECASE)
 _TAGS = re.compile(r"<[^>]+>")
 _SPACE = re.compile(r"[ \t]+")
 
@@ -55,7 +55,7 @@ class Episode:
 
     @property
     def number(self) -> int | None:
-        match = _EPISODE_NUMBER.search(self.title)
+        match = EPISODE_NUMBER.search(self.title)
         return int(match.group(1)) if match else None
 
     def is_episode(self, number: int) -> bool:

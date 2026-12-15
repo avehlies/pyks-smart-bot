@@ -42,7 +42,7 @@ class RecipeInterceptor(commands.Cog, name="recipe-interceptor"):
         channel_id = self.bot.settings.yks_food_channel_id
         if channel_id is None or message.channel.id != channel_id:
             return
-        if message.author.bot or message.author.id in self.bot.settings.blocked_user_ids:
+        if self.bot.is_ignored(message.author):
             return
         urls = rewrite_recipe_urls(message.content)
         if urls:

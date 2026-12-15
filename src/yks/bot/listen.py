@@ -9,14 +9,13 @@ from dataclasses import dataclass
 
 import discord
 
-from yks.feeds import Episode, Feed
+from yks.feeds import EPISODE_NUMBER, Episode, Feed
 
 FRAME_MS = 20  # discord.py sends one 20 ms Opus frame per AudioSource.read()
 PROGRESS_SLOTS = 24
 PROGRESS_TRACK = "-" * PROGRESS_SLOTS
 
 _NUMBERED = re.compile(r" [0-9]+:")  # "Episode 412: ..." (skips bonus items in the main feed)
-_EPISODE_LABEL = re.compile(r"\b(?:Episode|Ep)\.? ?(\d+)", re.IGNORECASE)
 
 
 def numbered_episodes(feed: Feed) -> list[Episode]:
@@ -91,7 +90,7 @@ def progress_field(position_ms: int, duration_ms: int) -> tuple[str, str]:
 
 def title_fields(title: str) -> tuple[str, str]:
     """("Episode 412", "The Smart Mug For Dogs") from "Episode 412: The Smart Mug For Dogs"."""
-    match = _EPISODE_LABEL.search(title)
+    match = EPISODE_NUMBER.search(title)
     if not match:
         return "Now playing", title or "."
     rest = (title[: match.start()] + title[match.end() :]).replace(":", " ")

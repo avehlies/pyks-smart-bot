@@ -8,11 +8,10 @@ import discord
 from discord.ext import commands
 
 from yks.bot.checks import MINUTE, user_cooldown
+from yks.bot.episodes import MAIN_COLOR
 
 if TYPE_CHECKING:
     from yks.bot.client import YKSBot
-
-GREEN = 0x83C133
 
 KICKSTARTER_COMMANDS = (
     (
@@ -68,7 +67,7 @@ def build_help_embed(
         "listen": LISTEN_COMMANDS,
         "other": other_commands(clip_channel, shorts_channel),
     }.get(category.lower(), HELP_COMMANDS)
-    embed = discord.Embed(color=GREEN)
+    embed = discord.Embed(color=MAIN_COLOR)
     for name, value in fields:
         embed.add_field(name=name, value=value, inline=False)
     return embed

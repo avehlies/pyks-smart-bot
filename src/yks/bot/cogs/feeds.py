@@ -14,6 +14,7 @@ from sqlalchemy import select
 from yks.bot.checks import MINUTE, user_cooldown
 from yks.bot.episodes import (
     ANNOUNCEMENT_EMOJIS,
+    FIELD_NAME_LIMIT,
     MAIN_COLOR,
     bonus_latest_embed,
     chunk_embeds,
@@ -21,7 +22,7 @@ from yks.bot.episodes import (
     main_latest_embed,
     this_day_embed,
 )
-from yks.bot.utils import find_emoji, local_today
+from yks.bot.utils import FEED_UNAVAILABLE, find_emoji, local_today, parse_int, truncate
 from yks.db import GuildSettings
 from yks.db.state import (
     LATEST_BONUS_TITLE,
@@ -47,7 +48,6 @@ FEED_CHOICES: dict[str, Which] = {
     "both": "both",
 }
 POLL_MINUTES = 60
-FEED_UNAVAILABLE = "Couldn't reach the podcast feed right now. Try again in a bit."
 
 
 def rank_totals(
@@ -139,7 +139,7 @@ class Feeds(commands.Cog):
     @user_cooldown(30 * MINUTE)
     async def best(self, ctx: commands.Context[Any], episode: str = "") -> None:
         assert ctx.guild is not None
-        number = int(episode) if episode.strip().lstrip("-").isdigit() else None
+        number = parse_int(episode)
         main = await self.main_feed()
 
         prefix = ""
@@ -171,7 +171,7 @@ class Feeds(commands.Cog):
             found = main.find_episode(ep_number) if main else None
             title = found.title if found else "title not found"
             embed.add_field(
-                name=f"**{place}.** {title}"[:256],
+                name=truncate(f"**{place}.** {title}", FIELD_NAME_LIMIT),
                 value=f"{votes} vote{'s' if votes != 1 else ''}",
                 inline=False,
             )
